@@ -93,7 +93,23 @@
   --spacing-margin-mobile: 20px;
   --spacing-margin-desktop: 64px;
   --radius-xl: 0.5rem;
+
+  /* Homepage redesign tokens */
+  --font-display: "Bricolage Grotesque", "Inter", sans-serif;
+  --color-ink: #1a1830;
+  --color-ink-muted: #5f5b78;
+  --color-ink-deep: #2a1a94;
+  --color-page: #f8f7fc;
+  --color-line: #e4e1f0;
+  --color-tint: #ece9ff;
+  --color-tint-2: #f1effa;
+  --color-blush: #ffe9e7;
+  --color-lilac: #c9c4ff;
+  --color-rose: #ffb3ad;
 }
+
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
 
 body {
   background-color: #FAF9F6;
@@ -250,4 +266,17 @@ input[type="range"]::-webkit-slider-thumb {
 .blog-content code {
   font-family: monospace;
   font-size: 14px;
+}
+
+/* Article typography for blog posts (applied together with .blog-content). */
+.article { font-size: 18px; line-height: 1.8; color: #2f2c48; }
+.article h2 { font-family: var(--font-display); font-size: 28px; line-height: 1.2; letter-spacing: -0.01em; color: #1a1830; margin: 40px 0 14px; }
+.article h3 { font-family: var(--font-display); font-size: 22px; line-height: 1.25; color: #1a1830; margin: 32px 0 12px; }
+.article p { margin-bottom: 20px; }
+.article a { color: #311fa4; text-decoration: underline; text-underline-offset: 3px; }
+.article img { border-radius: 16px; }
+.article blockquote { border-left: 4px solid #b7141e; padding-left: 18px; color: #1a1830; font-style: italic; }
+@media (max-width: 1023px) {
+  .article { font-size: 16.5px; }
+  .article h2 { font-size: 23px; margin-top: 32px; }
 }

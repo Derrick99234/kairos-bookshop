@@ -1,81 +1,59 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import Header from "./Header";
-import NewsletterForm from "./NewsletterForm";
+import Link from "next/link";
+import Header, { Wordmark } from "./Header";
+import { AUTH_ROUTES } from "./auth/AuthUI";
+
+const footerCols = [
+  { title: "Shop", links: [["All books", "/books"], ["Blog", "/blog"], ["About us", "/about"], ["Contact", "/contact"]] },
+  { title: "Help", links: [["My orders", "/account/orders"], ["Shipping info", "/shipping-info"], ["Returns", "/returns"], ["Privacy policy", "/privacy-policy"], ["Terms of service", "/terms-of-service"]] },
+];
 
 export default function PageShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isAdmin = pathname.startsWith("/admin");
+  // Admin, the focused auth pages and checkout (own minimal header) render without the site header/footer.
+  const bare = pathname.startsWith("/admin") || AUTH_ROUTES.includes(pathname) || pathname === "/checkout";
 
   return (
     <>
-      {!isAdmin && <Header />}
+      {!bare && <Header />}
       {children}
-      {!isAdmin && (
-        <footer className="bg-primary-container text-on-primary w-full mt-auto">
-          <div className="max-w-7xl mx-auto px-6 py-12 grid grid-cols-1 md:grid-cols-4 gap-8">
-            <div className="flex flex-col gap-4">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 bg-on-primary/20 rounded flex items-center justify-center">
-                  <span className="material-symbols-outlined text-on-primary text-sm" style={{ fontVariationSettings: "'FILL' 1" }}>menu_book</span>
+      {!bare && (
+        <footer className="bg-white border-t border-line w-full mt-auto pt-14 pb-8">
+          <div className="max-w-[1240px] mx-auto px-4 lg:px-8">
+            <div className="grid grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1.4fr] gap-8">
+              <div className="col-span-2 lg:col-span-1 flex flex-col gap-3.5">
+                <Link href="/" aria-label="Kairos Bookshop home" className="self-start"><Wordmark /></Link>
+                <p className="text-ink-muted text-[14.5px] max-w-[38ch]">The publishing arm of Gospel Pillars International, sharing kingdom knowledge with readers everywhere.</p>
+                <div className="flex flex-wrap gap-4 text-sm font-medium">
+                  <a href="https://www.youtube.com/@ArkofLightforallNations" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">YouTube</a>
+                  <a href="https://www.facebook.com/arkoflightforallnations" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Facebook</a>
+                  <a href="https://www.instagram.com/gospelpillars" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Instagram</a>
+                  <a href="https://wa.me/2348135672235" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">WhatsApp</a>
                 </div>
-                <span className="font-display font-bold text-lg text-on-primary">Kairos Bookshop</span>
               </div>
-              <p className="font-body text-body-medium text-on-primary/80">A publishing arm of Gospel Pillars International, dedicated to spreading kingdom knowledge globally.</p>
-              <div className="flex gap-4 mt-2">
-                <a className="w-8 h-8 flex items-center justify-center rounded-full bg-white/10 text-on-primary hover:bg-white/20 transition-all cursor-pointer" href="https://kairosbookshop.org" target="_blank" rel="noopener noreferrer">
-                  <span className="material-symbols-outlined text-sm">public</span>
-                </a>
-                <a className="w-8 h-8 flex items-center justify-center rounded-full bg-white/10 text-on-primary hover:bg-white/20 transition-all cursor-pointer" href="mailto:info@kairosbookshop.org">
-                  <span className="material-symbols-outlined text-sm">alternate_email</span>
-                </a>
-                <a className="w-8 h-8 flex items-center justify-center rounded-full bg-white/10 text-on-primary hover:bg-white/20 transition-all cursor-pointer" href="tel:+2348135672235">
-                  <span className="material-symbols-outlined text-sm">call</span>
-                </a>
-              </div>
-            </div>
-            <div className="flex flex-col gap-4">
-              <h4 className="font-display font-bold text-on-primary">Visit Us</h4>
-              <div className="font-body text-body-medium text-on-primary/80 space-y-2">
-                <p className="flex items-start gap-2">
-                  <span className="material-symbols-outlined text-sm mt-1">location_on</span>
-                  180 Freedom Way, After Renee Supermarket, Off Admiralty Way, Lekki Phase 1, Lekki
-                </p>
-                <p className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-sm">call</span>
-                  +234 8135672235
-                </p>
+              {footerCols.map((col) => (
+                <div key={col.title}>
+                  <h4 className="mb-3.5 text-xs tracking-[0.12em] uppercase text-ink-muted font-semibold">{col.title}</h4>
+                  <ul className="flex flex-col gap-2.5 text-[14.5px]">
+                    {col.links.map(([label, href]) => <li key={href}><Link href={href} className="text-ink hover:text-primary transition-colors">{label}</Link></li>)}
+                  </ul>
+                </div>
+              ))}
+              <div className="col-span-2 lg:col-span-1">
+                <h4 className="mb-3.5 text-xs tracking-[0.12em] uppercase text-ink-muted font-semibold">Visit or call</h4>
+                <ul className="flex flex-col gap-2.5 text-[14.5px] text-ink-muted">
+                  <li className="flex gap-2.5"><span className="material-symbols-outlined text-[19px] text-primary">location_on</span>180 Freedom Way, after Renee Supermarket, off Admiralty Way, Lekki Phase 1, Lagos</li>
+                  <li className="flex gap-2.5"><span className="material-symbols-outlined text-[19px] text-primary">call</span><a href="tel:+2348135672235" className="hover:text-ink">+234 813 567 2235</a></li>
+                  <li className="flex gap-2.5"><span className="material-symbols-outlined text-[19px] text-primary">mail</span><a href="mailto:info@kairosbookshop.org" className="hover:text-ink">info@kairosbookshop.org</a></li>
+                </ul>
               </div>
             </div>
-            <div className="flex flex-col gap-4">
-              <h4 className="font-display font-bold text-on-primary">Quick Links</h4>
-              <nav className="flex flex-col gap-2">
-                <a className="font-body text-body-medium text-on-primary/80 hover:text-on-primary hover:underline transition-all cursor-pointer" href="/books">Shop Books</a>
-                <a className="font-body text-body-medium text-on-primary/80 hover:text-on-primary hover:underline transition-all cursor-pointer" href="/blog">Blog</a>
-                <a className="font-body text-body-medium text-on-primary/80 hover:text-on-primary hover:underline transition-all cursor-pointer" href="/about">About Us</a>
-                <a className="font-body text-body-medium text-on-primary/80 hover:text-on-primary hover:underline transition-all cursor-pointer" href="/contact">Contact</a>
-              </nav>
+            <div className="mt-11 pt-5 border-t border-line flex flex-wrap gap-3 justify-between text-[13px] text-ink-muted">
+              <span>&copy; {new Date().getFullYear()} Kairos Bookshop · Gospel Pillars International</span>
+              <span>Visa · Mastercard · Verve · Bank transfer, via Paystack</span>
             </div>
-            <div className="flex flex-col gap-4">
-              <h4 className="font-display font-bold text-on-primary">Help &amp; Support</h4>
-              <nav className="flex flex-col gap-2">
-                <a className="font-body text-body-medium text-on-primary/80 hover:text-on-primary hover:underline transition-all cursor-pointer" href="/privacy-policy">Privacy Policy</a>
-                <a className="font-body text-body-medium text-on-primary/80 hover:text-on-primary hover:underline transition-all cursor-pointer" href="/terms-of-service">Terms of Service</a>
-                <a className="font-body text-body-medium text-on-primary/80 hover:text-on-primary hover:underline transition-all cursor-pointer" href="/shipping-info">Shipping Info</a>
-                <a className="font-body text-body-medium text-on-primary/80 hover:text-on-primary hover:underline transition-all cursor-pointer" href="/returns">Returns</a>
-              </nav>
-            </div>
-            <div className="flex flex-col gap-4">
-              <h4 className="font-display font-bold text-on-primary">Newsletter</h4>
-              <p className="font-body text-body-medium text-on-primary/80">Stay updated with our newest arrivals and spiritual insights.</p>
-              <div className="mt-2">
-                <NewsletterForm dark />
-              </div>
-            </div>
-          </div>
-          <div className="max-w-7xl mx-auto px-6 py-6 border-t border-white/10 flex justify-center">
-            <p className="font-body text-body-medium text-on-primary/60">&copy; {new Date().getFullYear()} Kairos Bookshop by Gospel Pillars. All rights reserved.</p>
           </div>
         </footer>
       )}
