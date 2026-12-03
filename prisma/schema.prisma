@@ -104,9 +104,24 @@ model Book {
 
   category    Category     @relation(fields: [categoryId], references: [id])
   variants    BookVariant[]
+  audioLinks    BookAudioLink[]
   reviews       Review[]
   orderItems    OrderItem[]
   wishlistItems WishlistItem[]
+}
+
+/// External places a book's audiobook can be heard (Spotify, Audible, …). Not sold on-site.
+model BookAudioLink {
+  id        String @id @default(cuid())
+  bookId    String
+  platform  String
+  label     String @default("")
+  url       String
+  sortOrder Int    @default(0)
+
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@index([bookId])
 }
 
 model BookVariant {

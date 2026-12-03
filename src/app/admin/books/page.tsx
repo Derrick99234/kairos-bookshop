@@ -2,8 +2,11 @@
 
 import { useEffect, useState, useCallback } from "react";
 import ImageUpload from "@/components/ImageUpload";
+import { AUDIO_PLATFORMS, isValidAudioUrl, platformInfo, type AudioLink } from "@/lib/audiobook";
 
-const FORMATS = ["HARDCOPY", "SOFTCOPY", "AUDIO_BOOK"];
+// Formats that can be sold. Audiobooks are not sold here; they are external links (see "Audiobook links").
+// AUDIO_BOOK stays in FORMAT_LABELS only so older listings that used it still display.
+const FORMATS = ["HARDCOPY", "SOFTCOPY"];
 
 interface Category { id: string; name: string; slug: string; }
 interface Variant {
@@ -15,6 +18,7 @@ interface Book {
   imageUrl: string; images: string; featured: boolean; published: boolean;
   category: { id: string; name: string } | null;
   variants: Variant[];
+  audioLinks?: AudioLink[];
 }
 
 interface BooksStats {
@@ -51,6 +55,9 @@ export default function AdminBooks() {
   const [variants, setVariants] = useState<Variant[]>([
     { format: "HARDCOPY", price: 0, comparePrice: 0, priceUsd: 0, comparePriceUsd: 0, stock: 0, sku: "" },
   ]);
+  const [audioOn, setAudioOn] = useState(false);
+  const [audioLinks, setAudioLinks] = useState<AudioLink[]>([]);
+  const [audioTouched, setAudioTouched] = useState(false);
 
   useEffect(() => { fetch("/api/categories").then((r) => r.json()).then(setCategories).catch(() => {}); }, []);
 
@@ -92,6 +99,9 @@ export default function AdminBooks() {
     setEditing(null);
     setForm({ title: "", author: "", description: "", isbn: "", pages: 0, categoryId: "", imageUrl: "", images: "[]", featured: false, published: true });
     setVariants([{ format: "HARDCOPY", price: 0, comparePrice: 0, priceUsd: 0, comparePriceUsd: 0, stock: 0, sku: "", downloadUrl: "" }]);
+    setAudioOn(false);
+    setAudioLinks([]);
+    setAudioTouched(false);
     setShowForm(true);
   }
 
@@ -104,6 +114,10 @@ export default function AdminBooks() {
       images: book.images || "[]", featured: book.featured, published: book.published,
     });
     setVariants(book.variants.length > 0 ? book.variants.map((v) => ({ ...v })) : [{ format: "HARDCOPY", price: 0, comparePrice: 0, priceUsd: 0, comparePriceUsd: 0, stock: 0, sku: "" }]);
+    const links = (book.audioLinks || []).map((l) => ({ platform: l.platform, label: l.label || "", url: l.url }));
+    setAudioOn(links.length > 0);
+    setAudioLinks(links);
+    setAudioTouched(false);
     setShowForm(true);
   }
 
@@ -124,15 +138,48 @@ export default function AdminBooks() {
     setVariants(updated);
   }
 
+  /* ---------- Audiobook links ---------- */
+  const blankLink = (): AudioLink => {
+    const used = new Set(audioLinks.map((l) => l.platform));
+    const next = AUDIO_PLATFORMS.find((p) => p.id !== "other" && !used.has(p.id));
+    return { platform: next?.id || "other", label: "", url: "" };
+  };
+  function toggleAudio(on: boolean) {
+    setAudioOn(on);
+    if (on && audioLinks.length === 0) setAudioLinks([blankLink()]);
+  }
+  function updateLink(idx: number, patch: Partial<AudioLink>) {
+    setAudioLinks(audioLinks.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
+  }
+  function moveLink(idx: number, dir: -1 | 1) {
+    const j = idx + dir;
+    if (j < 0 || j >= audioLinks.length) return;
+    const next = [...audioLinks];
+    [next[idx], next[j]] = [next[j], next[idx]];
+    setAudioLinks(next);
+  }
+  function removeLink(idx: number) {
+    const next = audioLinks.filter((_, i) => i !== idx);
+    setAudioLinks(next);
+    if (next.length === 0) setAudioOn(false);
+  }
+  const linkProblem = (l: AudioLink) =>
+    !l.url.trim() ? "Add the link" : !isValidAudioUrl(l.url) ? "Use a full address starting with https://" : l.platform === "other" && !l.label?.trim() ? "Name this channel" : "";
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (audioOn && audioLinks.some((l) => linkProblem(l))) {
+      setAudioTouched(true);
+      showToast("Fix the audiobook links before saving", "error");
+      return;
+    }
     const url = editing ? `/api/admin/books/${editing.slug}` : "/api/admin/books";
     const method = editing ? "PUT" : "POST";
     try {
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, variants }),
+        body: JSON.stringify({ ...form, variants, audioLinks: audioOn ? audioLinks : [] }),
       });
       if (!res.ok) { const d = await res.json(); throw new Error(d.error || "Request failed"); }
       setShowForm(false);
@@ -267,6 +314,11 @@ export default function AdminBooks() {
                             {FORMAT_LABELS[v.format] || v.format}
                           </span>
                         ))}
+                        {(book.audioLinks?.length || 0) > 0 && (
+                          <span title={`Audiobook on ${book.audioLinks!.length} channel${book.audioLinks!.length > 1 ? "s" : ""}`} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-primary/10 text-primary rounded text-[10px] font-medium">
+                            <span className="material-symbols-outlined text-[12px]">headphones</span>{book.audioLinks!.length}
+                          </span>
+                        )}
                       </div>
                     </td>
                     <td className="px-6 py-4 font-label-md text-label-md">{getBookPriceRange(book)}</td>
@@ -374,7 +426,7 @@ export default function AdminBooks() {
                         <div key={idx} className="bg-surface-container-low p-unit-sm rounded-lg border border-outline-variant">
                           <div className="flex items-center justify-between mb-unit-xs">
                             <select value={v.format} onChange={(e) => updateVariant(idx, "format", e.target.value)} className="h-8 px-2 bg-surface border border-outline-variant rounded text-sm font-medium" disabled={editing ? true : false}>
-                              {FORMATS.map((f) => (
+                              {(FORMATS.includes(v.format) ? FORMATS : [...FORMATS, v.format]).map((f) => (
                                 <option key={f} value={f} disabled={!editing && variants.some((x, i) => i !== idx && x.format === f)}>{FORMAT_LABELS[f]}</option>
                               ))}
                             </select>
@@ -439,7 +491,7 @@ export default function AdminBooks() {
                 <div className="col-span-2 p-unit-lg space-y-unit-md max-h-[75vh] overflow-y-auto bg-surface-container-lowest/50">
                   <div>
                     <h3 className="font-headline-md text-headline-md text-on-surface mb-unit-sm">Media</h3>
-                    <p className="text-sm text-on-surface-variant mb-unit-md">Upload cover image, book files, and audio for your listing.</p>
+                    <p className="text-sm text-on-surface-variant mb-unit-md">Upload the cover and book file, and add audiobook links.</p>
                   </div>
 
                   <div className="bg-surface-container-low rounded-xl border border-outline-variant p-unit-md space-y-unit-md">
@@ -536,26 +588,48 @@ export default function AdminBooks() {
                   </div>
 
                   <div className="bg-surface-container-low rounded-xl border border-outline-variant p-unit-md">
-                    <div className="flex items-center gap-2 mb-unit-md">
-                      <span className="material-symbols-outlined text-primary text-sm">audiotrack</span>
-                      <h4 className="font-label-lg text-label-lg text-on-surface">Audio Files</h4>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <span className="material-symbols-outlined text-primary text-sm">headphones</span>
+                        <div>
+                          <h4 className="font-label-lg text-label-lg text-on-surface">Audiobook links</h4>
+                          <p className="text-xs text-on-surface-variant">Where customers can listen. Shown as a &ldquo;Listen to the audiobook&rdquo; menu on the book page.</p>
+                        </div>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5" title="This book has an audiobook">
+                        <input type="checkbox" checked={audioOn} onChange={(e) => toggleAudio(e.target.checked)} className="sr-only peer" aria-label="This book has an audiobook" />
+                        <span className="w-10 h-6 rounded-full bg-outline-variant peer-checked:bg-primary transition-colors" />
+                        <span className="absolute left-1 top-1 w-4 h-4 rounded-full bg-white transition-transform peer-checked:translate-x-4" />
+                      </label>
                     </div>
-                    {variants.find((v) => v.format === "AUDIO_BOOK") ? (
-                      <ImageUpload
-                        currentUrl={variants.find((v) => v.format === "AUDIO_BOOK")!.downloadUrl}
-                        onUpload={(url) => {
-                          const idx = variants.findIndex((v) => v.format === "AUDIO_BOOK");
-                          if (idx !== -1) updateVariant(idx, "downloadUrl", url);
-                        }}
-                        accept=".mp3,.zip,audio/mpeg,application/zip"
-                        label="Audio File (MP3 or ZIP)"
-                        size="lg"
-                        uploadType="audio"
-                      />
-                    ) : (
-                      <div className="bg-surface-container-lowest border border-outline-variant border-dashed rounded-xl p-unit-md text-center">
-                        <span className="material-symbols-outlined text-2xl text-outline block mb-1">music_note</span>
-                        <p className="text-sm text-on-surface-variant">Add an <strong>Audio Book</strong> variant to upload your audio file.</p>
+
+                    {audioOn && (
+                      <div className="mt-unit-md space-y-2">
+                        {audioLinks.map((l, idx) => {
+                          const problem = audioTouched ? linkProblem(l) : "";
+                          const info = platformInfo(l.platform);
+                          return (
+                            <div key={idx} className={`bg-surface rounded-lg border p-2 ${problem ? "border-red-400" : "border-outline-variant"}`}>
+                              <div className="flex items-center gap-2">
+                                <span className="w-7 h-7 rounded-md grid place-items-center text-white text-xs font-bold shrink-0" style={{ background: info.color }}>{info.mark}</span>
+                                <select value={l.platform} onChange={(e) => updateLink(idx, { platform: e.target.value })} aria-label={`Channel ${idx + 1}`} className="h-8 px-2 bg-surface-container-low border border-outline-variant rounded text-sm flex-1 min-w-0">
+                                  {AUDIO_PLATFORMS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                                </select>
+                                <button type="button" onClick={() => moveLink(idx, -1)} disabled={idx === 0} aria-label="Move up" className="w-7 h-7 grid place-items-center rounded hover:bg-surface-container-high disabled:opacity-30"><span className="material-symbols-outlined text-sm">arrow_upward</span></button>
+                                <button type="button" onClick={() => moveLink(idx, 1)} disabled={idx === audioLinks.length - 1} aria-label="Move down" className="w-7 h-7 grid place-items-center rounded hover:bg-surface-container-high disabled:opacity-30"><span className="material-symbols-outlined text-sm">arrow_downward</span></button>
+                                <button type="button" onClick={() => removeLink(idx)} aria-label="Remove channel" className="w-7 h-7 grid place-items-center rounded text-secondary hover:bg-red-50"><span className="material-symbols-outlined text-sm">delete</span></button>
+                              </div>
+                              {l.platform === "other" && (
+                                <input value={l.label || ""} onChange={(e) => updateLink(idx, { label: e.target.value })} placeholder="Channel name, e.g. Audiomack" aria-label="Channel name" className="mt-2 w-full h-8 px-2 bg-surface-container-low border border-outline-variant rounded text-sm" />
+                              )}
+                              <input value={l.url} onChange={(e) => updateLink(idx, { url: e.target.value })} type="url" inputMode="url" placeholder={`https://… link to this book on ${l.platform === "other" ? "the channel" : info.label}`} aria-label={`${info.label} link`} className="mt-2 w-full h-8 px-2 bg-surface-container-low border border-outline-variant rounded text-sm" />
+                              {problem && <p className="mt-1 text-xs text-red-600">{problem}</p>}
+                            </div>
+                          );
+                        })}
+                        <button type="button" onClick={() => setAudioLinks([...audioLinks, blankLink()])} className="text-primary text-sm flex items-center gap-1 hover:underline">
+                          <span className="material-symbols-outlined text-sm">add</span> Add channel
+                        </button>
                       </div>
                     )}
                   </div>

@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { bookWithVariantsSchema, bookSchema } from "@/lib/validations";
 import { ok, err } from "@/lib/utils";
 import { NextRequest } from "next/server";
+import { parseAudioLinks } from "@/lib/audiobook";
 
 async function checkAdmin() {
   const session = await auth();
@@ -61,6 +62,7 @@ export async function GET(req: NextRequest) {
       include: {
         category: true,
         variants: true,
+        audioLinks: { orderBy: { sortOrder: "asc" } },
         _count: { select: { reviews: true, orderItems: true } },
       },
     }),
@@ -99,7 +101,9 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json();
-    const { variants, ...bookData } = body;
+    const { variants, audioLinks, ...bookData } = body;
+    const audio = parseAudioLinks(audioLinks);
+    if ("error" in audio) return err(audio.error);
     const parsedBook = bookSchema.safeParse(bookData);
     if (!parsedBook.success) return err(parsedBook.error.issues[0].message);
 
@@ -153,8 +157,9 @@ export async function POST(req: Request) {
             downloadUrl: v.downloadUrl || "",
           })),
         },
+        audioLinks: { create: audio.links },
       },
-      include: { variants: true },
+      include: { variants: true, audioLinks: { orderBy: { sortOrder: "asc" } } },
     });
 
     if (isFeatured) await enforceMaxFeatured();

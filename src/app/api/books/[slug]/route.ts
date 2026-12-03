@@ -10,8 +10,10 @@ export async function GET(
     where: { slug },
     include: {
       category: true,
-      variants: true,
-      reviews: { include: { user: true }, orderBy: { createdAt: "desc" } },
+      // Never expose softcopy download links or reviewer account details publicly.
+      variants: { omit: { downloadUrl: true } },
+      audioLinks: { orderBy: { sortOrder: "asc" }, select: { id: true, platform: true, label: true, url: true } },
+      reviews: { include: { user: { select: { name: true } } }, orderBy: { createdAt: "desc" } },
     },
   });
 

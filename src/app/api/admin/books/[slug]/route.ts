@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { bookSchema } from "@/lib/validations";
 import { ok, err } from "@/lib/utils";
+import { parseAudioLinks } from "@/lib/audiobook";
 
 async function checkAdmin() {
   const session = await auth();
@@ -38,7 +39,10 @@ export async function PUT(req: Request, { params }: { params: Promise<{ slug: st
   try {
     const { slug } = await params;
     const body = await req.json();
-    const { variants, ...bookData } = body;
+    const { variants, audioLinks, ...bookData } = body;
+    // undefined = leave links untouched; an array (even empty) replaces them.
+    const audio = audioLinks === undefined ? null : parseAudioLinks(audioLinks);
+    if (audio && "error" in audio) return err(audio.error);
 
     const parsed = bookSchema.partial().safeParse(bookData);
     if (!parsed.success) return err(parsed.error.issues[0].message);
@@ -73,8 +77,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ slug: st
               })),
             }
           : undefined,
+        audioLinks: audio ? { deleteMany: {}, create: audio.links } : undefined,
       },
-      include: { variants: true },
+      include: { variants: true, audioLinks: { orderBy: { sortOrder: "asc" } } },
     });
 
     if (data.featured === true) await enforceMaxFeatured(updatedBook.id);
