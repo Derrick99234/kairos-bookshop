@@ -28,7 +28,8 @@ export async function PUT(
 
   await prisma.order.update({ where: { id }, data: { status } });
 
-  if (status === "CANCELLED" && order.status !== "CANCELLED") {
+  // Stock is only taken when an order is paid, so only paid orders give it back.
+  if (status === "CANCELLED" && order.status !== "CANCELLED" && order.paymentStatus === "PAID") {
     const items = await prisma.orderItem.findMany({
       where: { orderId: order.id },
       select: { variantId: true, quantity: true, format: true },

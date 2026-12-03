@@ -1,17 +1,13 @@
 export default function BooksLoading() {
   return (
-    <main className="flex-grow pt-32 pb-unit-xl">
-      <div className="max-w-7xl mx-auto px-6">
-        <div className="h-10 w-48 bg-surface-container rounded-lg animate-pulse mb-unit-lg" />
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+    <main className="bg-page">
+      <div className="max-w-[1240px] mx-auto px-4 lg:px-8 pt-6 lg:pt-10 pb-24 animate-pulse">
+        <div className="h-11 w-52 rounded-lg bg-tint-2 mb-8" />
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-3.5 gap-y-7 lg:gap-x-6 lg:gap-y-10">
           {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="rounded-xl overflow-hidden border border-outline-variant animate-pulse">
-              <div className="aspect-[3/4] bg-surface-container" />
-              <div className="p-4 space-y-2">
-                <div className="h-4 bg-surface-container rounded w-3/4" />
-                <div className="h-3 bg-surface-container rounded w-1/2" />
-                <div className="h-4 bg-surface-container rounded w-1/3 mt-3" />
-              </div>
+            <div key={i} className="flex flex-col gap-3">
+              <div className="aspect-[3/4] rounded-xl bg-tint-2" />
+              <div className="h-3 w-16 rounded bg-tint-2" /><div className="h-4 w-36 rounded bg-tint-2" /><div className="h-4 w-20 rounded bg-tint-2" />
             </div>
           ))}
         </div>

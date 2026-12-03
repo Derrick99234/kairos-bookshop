@@ -1,236 +1,350 @@
 "use client";
 
-import { Suspense, useEffect, useState, useCallback } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { useSession } from "next-auth/react";
 import Link from "next/link";
-import { useCurrency } from "@/lib/useCurrency";
-import { useCartCount } from "@/lib/useCartCount";
-import { formatPrice, toCurrencyPrice, toCurrencyCompare } from "@/lib/price";
+import { BookCard, CardSkeleton, SHORT_LABELS, useBookActions, type Book } from "@/components/BookCard";
 
-interface Variant {
-  id: string; format: string; price: number; comparePrice: number; priceUsd: number; comparePriceUsd: number; stock: number;
-}
-interface Book {
-  id: string; title: string; slug: string; author: string;
-  imageUrl: string;
-  category: { id: string; name: string; slug: string };
-  variants: Variant[];
+interface Category { id: string; name: string; slug: string; _count?: { books: number } }
+
+const PAGE_SIZE = 16;
+const FULL_LABELS: Record<string, string> = { "Pastoral ministry and Church Growth": "Pastoral Ministry & Church Growth", "Finances/Giving": "Finances & Giving" };
+const SORTS = [["newest", "Newest"], ["oldest", "Oldest"], ["featured", "Featured"]] as const;
+type Format = "" | "softcopy" | "printed";
+
+interface Filters { category: string; format: Format; audio: boolean; sort: string }
+
+function buildQuery(f: Filters & { search: string; page: number }, limit = PAGE_SIZE) {
+  const p = new URLSearchParams();
+  if (f.search) p.set("search", f.search);
+  if (f.category) p.set("category", f.category);
+  if (f.format) p.set("format", f.format);
+  if (f.audio) p.set("audio", "1");
+  p.set("sort", f.sort);
+  p.set("page", String(f.page));
+  p.set("limit", String(limit));
+  return p.toString();
 }
 
-interface Category {
-  id: string; name: string; slug: string;
+/* ---------- Filter controls (shared by sidebar and mobile sheet) ---------- */
+const H3 = "mb-1.5 text-[13px] font-semibold tracking-[0.08em] uppercase text-ink-muted";
+
+function Radio({ checked, onChange, label, count, name }: { checked: boolean; onChange: () => void; label: string; count?: number; name: string }) {
+  return (
+    <label className="flex items-center gap-2.5 py-2 cursor-pointer group">
+      <input type="radio" name={name} checked={checked} onChange={onChange} className="peer sr-only" />
+      <span className={`w-[18px] h-[18px] shrink-0 rounded-full box-border transition-all peer-focus-visible:ring-[3px] peer-focus-visible:ring-tint ${checked ? "border-[5px] border-primary" : "border-[1.5px] border-lilac group-hover:border-primary"}`} />
+      <span className={`flex-1 text-[14.5px] ${checked ? "text-ink font-semibold" : "text-[#3d3a55] group-hover:text-ink"}`}>{label}</span>
+      {count !== undefined && <span className="text-[13px] text-[#8a86a3]">{count}</span>}
+    </label>
+  );
 }
 
-function ShopAllBooks() {
+function Check({ checked, onChange, label, sub }: { checked: boolean; onChange: () => void; label: string; sub: string }) {
+  return (
+    <label className="flex items-start gap-2.5 py-2 cursor-pointer group">
+      <input type="checkbox" checked={checked} onChange={onChange} className="peer sr-only" />
+      <span className={`mt-0.5 w-[18px] h-[18px] shrink-0 rounded-[5px] grid place-items-center transition-colors peer-focus-visible:ring-[3px] peer-focus-visible:ring-tint ${checked ? "bg-primary text-white" : "border-[1.5px] border-lilac group-hover:border-primary"}`}>
+        {checked && <span className="material-symbols-outlined text-[14px]">check</span>}
+      </span>
+      <span><span className="block text-[14.5px] text-ink">{label}</span><span className="text-[13px] text-ink-muted">{sub}</span></span>
+    </label>
+  );
+}
+
+/** Two checkboxes mapped onto one format value; at least one stays ticked. */
+function FormatChecks({ format, onChange }: { format: Format; onChange: (f: Format) => void }) {
+  const soft = format !== "printed";
+  const printed = format !== "softcopy";
+  const toggle = (which: "soft" | "printed") => {
+    const nextSoft = which === "soft" ? !soft : soft;
+    const nextPrinted = which === "printed" ? !printed : printed;
+    if (!nextSoft && !nextPrinted) return;
+    onChange(nextSoft && nextPrinted ? "" : nextSoft ? "softcopy" : "printed");
+  };
+  return (
+    <>
+      <Check checked={soft} onChange={() => toggle("soft")} label="Softcopy" sub="Instant PDF download" />
+      <Check checked={printed} onChange={() => toggle("printed")} label="Printed copy" sub="Delivered to your door" />
+    </>
+  );
+}
+
+function AudioCheck({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return <Check checked={checked} onChange={() => onChange(!checked)} label="Has an audiobook" sub="Listen on Spotify, Audible and more" />;
+}
+
+function TopicRadios({ categories, allCount, value, onChange, name }: { categories: Category[]; allCount: number; value: string; onChange: (id: string) => void; name: string }) {
+  return (
+    <>
+      <Radio name={name} checked={value === ""} onChange={() => onChange("")} label="All books" count={allCount || undefined} />
+      {categories.map((c) => (
+        <Radio key={c.id} name={name} checked={value === c.id} onChange={() => onChange(c.id)} label={SHORT_LABELS[c.name] === "Giving" ? "Finances" : SHORT_LABELS[c.name] || c.name} count={c._count?.books} />
+      ))}
+    </>
+  );
+}
+
+/* ---------- Mobile filter sheet ---------- */
+function FilterSheet({ open, onClose, initial, categories, allCount, search, onApply }: {
+  open: boolean; onClose: () => void; initial: Filters; categories: Category[]; allCount: number; search: string; onApply: (f: Filters) => void;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const [count, setCount] = useState<number | null>(null);
+
+  // Reset the draft whenever the sheet opens (state adjusted during render).
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) { setDraft(initial); setCount(null); }
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const ctrl = new AbortController();
+    fetch(`/api/books?${buildQuery({ ...draft, search, page: 1 }, 1)}`, { signal: ctrl.signal })
+      .then((r) => r.json()).then((d) => setCount(d.total ?? null)).catch(() => {});
+    return () => ctrl.abort();
+  }, [open, draft, search]);
+
+  useEffect(() => {
+    if (!open) return;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => { document.body.style.overflow = ""; document.removeEventListener("keydown", onKey); };
+  }, [open, onClose]);
+
+  return (
+    <div className={`fixed inset-0 z-[100] lg:hidden transition-opacity duration-200 ${open ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"}`} aria-hidden={!open}>
+      <div className="absolute inset-0 bg-ink/50" onClick={onClose} />
+      <div role="dialog" aria-modal="true" aria-label="Filter and sort" className={`absolute inset-x-0 bottom-0 max-h-[88%] bg-white rounded-t-3xl flex flex-col transition-transform duration-200 ease-out ${open ? "translate-y-0" : "translate-y-full"}`}>
+        <div className="flex justify-between items-center px-5 py-4 border-b border-line">
+          <b className="text-[17px]">Filter and sort</b>
+          <button type="button" onClick={onClose} aria-label="Close" className="-mr-2 w-10 h-10 grid place-items-center text-ink"><span className="material-symbols-outlined">close</span></button>
+        </div>
+        <div className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-5">
+          <div>
+            <h3 className={H3}>Sort by</h3>
+            {SORTS.map(([v, l]) => <Radio key={v} name="m-sort" checked={draft.sort === v} onChange={() => setDraft({ ...draft, sort: v })} label={l} />)}
+          </div>
+          <div className="pt-5 border-t border-line">
+            <h3 className={H3}>Format</h3>
+            <FormatChecks format={draft.format} onChange={(format) => setDraft({ ...draft, format })} />
+            <AudioCheck checked={draft.audio} onChange={(audio) => setDraft({ ...draft, audio })} />
+          </div>
+          <div className="pt-5 border-t border-line">
+            <h3 className={H3}>Topic</h3>
+            <TopicRadios name="m-topic" categories={categories} allCount={allCount} value={draft.category} onChange={(category) => setDraft({ ...draft, category })} />
+          </div>
+        </div>
+        <div className="flex gap-2.5 px-5 pt-3.5 pb-6 border-t border-line">
+          <button type="button" onClick={() => setDraft({ category: "", format: "", audio: false, sort: "newest" })} className="flex-1 h-[50px] rounded-xl border border-line bg-white font-semibold text-[15px] text-ink">Clear</button>
+          <button type="button" onClick={() => onApply(draft)} className="flex-[2] h-[50px] rounded-xl bg-primary text-white font-semibold text-[15px]">
+            {count === null ? "Show books" : count === 1 ? "Show 1 book" : `Show ${count} books`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Page ---------- */
+function Shop() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { data: session } = useSession();
-
-  const [books, setBooks] = useState<Book[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [total, setTotal] = useState(0);
-  const [pages, setPages] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const { currency, usdRate } = useCurrency();
-  const { optimisticAdd } = useCartCount();
-  const [addingId, setAddingId] = useState<string | null>(null);
-  const [searchInput, setSearchInput] = useState("");
+  const { cardProps } = useBookActions();
 
   const search = searchParams.get("search") || "";
   const category = searchParams.get("category") || "";
   const sort = searchParams.get("sort") || "newest";
-  const page = parseInt(searchParams.get("page") || "1");
+  const fmtParam = searchParams.get("format");
+  const format: Format = fmtParam === "softcopy" || fmtParam === "printed" ? fmtParam : "";
+  const audio = searchParams.get("audio") === "1";
+  const page = Math.max(1, parseInt(searchParams.get("page") || "1") || 1);
 
-  const fetchBooks = useCallback(async () => {
-    setLoading(true);
-    const params = new URLSearchParams();
-    if (search) params.set("search", search);
-    if (category) params.set("category", category);
-    if (sort) params.set("sort", sort);
-    params.set("page", String(page));
-    params.set("limit", "12");
-    try {
-      const res = await fetch(`/api/books?${params}`);
-      const data = await res.json();
-      setBooks(data.books || []);
-      setTotal(data.total || 0);
-      setPages(data.pages || 1);
-    } catch { /* ignore */ } finally { setLoading(false); }
-  }, [search, category, sort, page]);
+  // Results are tagged with the query they belong to, so a new query shows the loading state.
+  const [data, setData] = useState<{ q: string; books: Book[]; total: number; pages: number } | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [searchInput, setSearchInput] = useState(search);
+  const [sheetOpen, setSheetOpen] = useState(false);
 
-  useEffect(() => { setSearchInput(search); }, [search]);
+  // Keep the input in sync when the URL search changes elsewhere (e.g. header search).
+  const [lastSearch, setLastSearch] = useState(search);
+  if (search !== lastSearch) { setLastSearch(search); setSearchInput(search); }
 
-  useEffect(() => { fetchBooks(); }, [fetchBooks]);
+  const query = buildQuery({ search, category, format, audio, sort, page });
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch(`/api/books?${query}`, { signal: ctrl.signal })
+      .then((r) => r.json())
+      .then((d) => setData({ q: query, books: d.books || [], total: d.total || 0, pages: d.pages || 1 }))
+      .catch((e) => { if (e.name !== "AbortError") setData({ q: query, books: [], total: 0, pages: 1 }); });
+    return () => ctrl.abort();
+  }, [query]);
 
   useEffect(() => {
-    fetch("/api/categories").then((r) => r.json()).then(setCategories).catch(() => {});
+    fetch("/api/categories").then((r) => r.json()).then((cats) => {
+      const list = (Array.isArray(cats) ? cats : []).filter((c: Category) => (c._count?.books || 0) > 0);
+      setCategories(list.sort((a: Category, b: Category) => (b._count?.books || 0) - (a._count?.books || 0)));
+    }).catch(() => {});
   }, []);
 
+  function update(updates: Record<string, string>, keepPage = false) {
+    const params = new URLSearchParams(searchParams.toString());
+    Object.entries(updates).forEach(([k, v]) => (v ? params.set(k, v) : params.delete(k)));
+    if (params.get("sort") === "newest") params.delete("sort");
+    if (!keepPage) params.delete("page");
+    router.push(`/books${params.size ? `?${params}` : ""}`, { scroll: keepPage });
+    if (keepPage) window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  // Debounce typing into the shop search.
   useEffect(() => {
-    if (searchInput === search) return;
-    const t = setTimeout(() => updateParams({ search: searchInput }), 300);
+    if (searchInput.trim() === search) return;
+    const t = setTimeout(() => update({ search: searchInput.trim() }), 350);
     return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchInput]);
 
-  function updateParams(updates: Record<string, string>) {
-    const params = new URLSearchParams(searchParams.toString());
-    Object.entries(updates).forEach(([k, v]) => {
-      if (v) params.set(k, v); else params.delete(k);
-    });
-    if (updates.category !== undefined || updates.search !== undefined || updates.sort !== undefined) params.set("page", "1");
-    router.push(`/books?${params.toString()}`);
-  }
+  const books = data?.q === query ? data.books : null;
+  const total = data?.total ?? 0;
+  const pages = data?.pages ?? 1;
+  const closeSheet = () => setSheetOpen(false);
 
-  function getBestVariant(book: Book): Variant | null {
-    const inStock = book.variants.filter((v) => v.stock > 0);
-    if (inStock.length > 0) return inStock.reduce((a, b) => a.price < b.price ? a : b);
-    return book.variants.length > 0 ? book.variants.reduce((a, b) => a.price < b.price ? a : b) : null;
-  }
+  const allCount = categories.reduce((n, c) => n + (c._count?.books || 0), 0);
+  const current = categories.find((c) => c.id === category);
+  const heading = current ? FULL_LABELS[current.name] || current.name : search ? `Results for “${search}”` : "All books";
+  const from = total ? (page - 1) * PAGE_SIZE + 1 : 0;
+  const to = Math.min(page * PAGE_SIZE, total);
+  const filtered = !!(category || format || audio || search);
+  const activeCount = (category ? 1 : 0) + (format ? 1 : 0) + (audio ? 1 : 0) + (sort !== "newest" ? 1 : 0);
 
-  async function addToCart(e: React.MouseEvent, book: Book) {
-    e.preventDefault();
-    if (!session) { router.push("/signin"); return; }
-    const variant = getBestVariant(book);
-    if (!variant) return;
-    setAddingId(book.id);
-    optimisticAdd(variant.id);
-    setTimeout(() => setAddingId(null), 1500);
-  }
+  const pageNums = (() => {
+    const start = Math.max(1, Math.min(page - 2, pages - 4));
+    return Array.from({ length: Math.min(5, pages) }, (_, i) => start + i);
+  })();
 
   return (
-    <main className="flex-grow pt-16 pb-unit-xl">
-      <div className="max-w-7xl mx-auto px-6">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-unit-lg">
+    <main className="bg-page text-ink">
+      <section className="max-w-[1240px] mx-auto px-4 lg:px-8 pt-6 lg:pt-10 pb-16 lg:pb-24">
+        <nav aria-label="Breadcrumb" className="hidden lg:flex items-center gap-2 text-[13.5px] text-ink-muted">
+          <Link href="/" className="text-primary hover:text-[#25168a]">Home</Link>
+          <span className="material-symbols-outlined text-[16px] text-[#8a86a3]">chevron_right</span>
+          {current || search ? <Link href="/books" className="text-primary hover:text-[#25168a]">Shop</Link> : <span>Shop</span>}
+          {(current || search) && <><span className="material-symbols-outlined text-[16px] text-[#8a86a3]">chevron_right</span><span>{current ? SHORT_LABELS[current.name] || current.name : "Search"}</span></>}
+        </nav>
+
+        <div className="flex flex-col lg:flex-row lg:justify-between lg:items-end gap-6 lg:mt-3.5 lg:mb-9">
           <div>
-            <h1 className="font-headline-xl text-2xl md:text-headline-xl text-on-surface">Browse All Books</h1>
-            <p className="font-body-md text-body-md text-on-surface-variant mt-2">Showing {loading ? "..." : `${books.length > 0 ? (page - 1) * 12 + 1 : 0}–${Math.min(page * 12, total)} of ${total} results`}</p>
+            <h1 className="font-display font-extrabold text-[34px] lg:text-[48px] leading-[1.05] tracking-[-0.02em]">{heading}</h1>
+            <p className="mt-2 lg:mt-2.5 text-[14.5px] lg:text-[16.5px] text-ink-muted">
+              {filtered ? (books === null ? "Loading…" : `${total} ${total === 1 ? "book" : "books"}${format ? ` in ${format === "softcopy" ? "softcopy" : "print"}` : ""}${audio ? " with an audiobook" : ""}.`) : `${allCount || "All"} titles by Dr. Isaiah Macwealth, in softcopy and print.`}
+            </p>
           </div>
+          <label className="hidden lg:flex w-[360px] items-center gap-2.5 h-12 px-4 rounded-xl border border-line bg-white text-ink-muted focus-within:border-primary focus-within:ring-[3px] focus-within:ring-tint transition-shadow">
+            <span className="material-symbols-outlined text-[20px]">search</span>
+            <input type="search" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Search the shop" aria-label="Search the shop" className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[15px] text-ink placeholder:text-[#8a86a3]" />
+          </label>
         </div>
-        <div className="flex flex-col md:flex-row gap-gutter">
-          <aside className="w-full md:w-1/4 flex flex-col gap-unit-lg">
+
+        {/* Mobile: topic tabs + filter button */}
+        <div className="lg:hidden flex gap-[22px] overflow-x-auto no-scrollbar border-b border-line -mx-4 px-4 mt-[18px]" role="tablist" aria-label="Topics">
+          {[{ id: "", name: "All books" }, ...categories.slice(0, 6)].map((c) => {
+            const on = category === c.id;
+            return (
+              <button key={c.id || "all"} role="tab" aria-selected={on} onClick={() => update({ category: c.id })}
+                className={`shrink-0 py-3 text-[14.5px] ${on ? "font-semibold text-ink border-b-2 border-primary -mb-px" : "font-medium text-ink-muted"}`}>
+                {c.id ? SHORT_LABELS[c.name] || c.name : c.name}
+              </button>
+            );
+          })}
+        </div>
+        <div className="lg:hidden flex justify-between items-center mt-3.5 mb-5">
+          <span className="text-[13.5px] text-ink-muted">{books === null ? "Loading…" : `${total} ${total === 1 ? "book" : "books"}`}</span>
+          <button type="button" onClick={() => setSheetOpen(true)} className="h-10 px-3.5 rounded-xl border border-line bg-white text-sm font-semibold text-ink inline-flex items-center gap-2">
+            <span className="material-symbols-outlined text-[20px]">tune</span>Filter and sort{activeCount > 0 && <span className="text-primary">({activeCount})</span>}
+          </button>
+        </div>
+
+        <div className="lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-12 lg:items-start">
+          <aside className="hidden lg:flex flex-col gap-7 sticky top-24">
             <div>
-              <h3 className="font-headline-md text-label-md uppercase tracking-wider text-on-surface border-b border-outline-variant pb-unit-sm mb-unit-md">Filter by Category</h3>
-              <div className="flex flex-col gap-3">
-                <label className="flex items-center gap-3 cursor-pointer group">
-                  <input checked={category === ""} onChange={() => updateParams({ category: "" })} type="radio" name="category" className="w-4 h-4 rounded-full border-outline text-primary focus:ring-primary" />
-                  <span className="font-body-md text-body-md text-on-surface-variant group-hover:text-primary">All Categories</span>
-                </label>
-                {categories.map((cat) => (
-                  <label key={cat.id} className="flex items-center gap-3 cursor-pointer group">
-                    <input checked={category === cat.id} onChange={() => updateParams({ category: cat.id })} type="radio" name="category" className="w-4 h-4 rounded-full border-outline text-primary focus:ring-primary" />
-                    <span className="font-body-md text-body-md text-on-surface-variant group-hover:text-primary">{cat.name}</span>
-                  </label>
-                ))}
-              </div>
+              <h3 className={H3}>Topic</h3>
+              <TopicRadios name="topic" categories={categories} allCount={allCount} value={category} onChange={(id) => update({ category: id })} />
             </div>
-            <div>
-              <h3 className="font-headline-md text-label-md uppercase tracking-wider text-on-surface border-b border-outline-variant pb-unit-sm mb-unit-md">Sort By</h3>
-              <select value={sort} onChange={(e) => updateParams({ sort: e.target.value })} className="w-full bg-surface-container-lowest border border-outline-variant rounded-lg p-3 text-body-md focus:border-primary outline-none">
-                <option value="newest">Newest</option>
-                <option value="oldest">Oldest</option>
-              </select>
+            <div className="pt-6 border-t border-line">
+              <h3 className={H3}>Format</h3>
+              <FormatChecks format={format} onChange={(f) => update({ format: f })} />
+              <AudioCheck checked={audio} onChange={(v) => update({ audio: v ? "1" : "" })} />
             </div>
           </aside>
-          <div className="w-full md:w-3/4">
-            <div className="relative mb-unit-lg">
-              <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant">search</span>
-              <input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} className="w-full h-14 pl-12 pr-6 bg-surface-container-lowest border border-outline-variant rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all text-body-md outline-none" placeholder="Search by title or author..." />
-              {searchInput && (
-                <button onClick={() => { setSearchInput(""); updateParams({ search: "" }); }} className="material-symbols-outlined absolute right-4 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-primary cursor-pointer">close</button>
-              )}
+
+          <div>
+            <div className="hidden lg:flex justify-between items-center pb-5 mb-7 border-b border-line">
+              <span className="text-[14.5px] text-ink-muted">{books === null ? "Loading…" : total ? <>Showing <b className="text-ink">{from}–{to}</b> of {total}</> : "No books"}</span>
+              <label className="relative inline-flex items-center h-11 pl-3.5 pr-2 rounded-xl border border-line bg-white text-sm font-medium text-ink focus-within:border-primary">
+                <span className="text-ink-muted mr-1.5">Sort:</span>
+                <select value={sort} onChange={(e) => update({ sort: e.target.value })} aria-label="Sort books" className="appearance-none bg-transparent outline-none pr-7 cursor-pointer">
+                  {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+                <span className="material-symbols-outlined text-[20px] absolute right-2 pointer-events-none">expand_more</span>
+              </label>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter">
-              {loading ? Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="bg-surface-container-lowest rounded-lg p-4 animate-pulse">
-                  <div className="aspect-[3/4] bg-surface-container rounded-sm mb-unit-md" />
-                  <div className="h-4 bg-surface-container rounded w-3/4 mb-2" />
-                  <div className="h-3 bg-surface-container rounded w-1/2 mb-2" />
-                  <div className="h-4 bg-surface-container rounded w-1/4" />
-                </div>
-              )) : books.length === 0 ? (
-                <div className="col-span-full text-center py-unit-lg text-on-surface-variant">
-                  <span className="material-symbols-outlined text-4xl mb-2">search_off</span>
-                  <p>No books found. Try adjusting your search or filters.</p>
-                </div>
-              ) : books.map((book) => {
-                const best = getBestVariant(book);
-                const minPrice = best?.price || 0;
-                const maxPrice = book.variants.length > 0 ? Math.max(...book.variants.map((v) => v.price)) : 0;
-                const hasSale = best && best.comparePrice > best.price;
-                return (
-                  <Link key={book.id} href={`/books/${book.slug}`} className="bg-surface-container-lowest rounded-lg p-4 flex flex-col group hover:shadow-lg transition-all border border-outline-variant/50">
-                    <div className="relative aspect-[3/4] mb-unit-md overflow-hidden rounded-sm bg-surface-container">
-                      {book.imageUrl ? (
-                        <img src={book.imageUrl} alt={book.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center"><span className="material-symbols-outlined text-outline opacity-30 text-6xl">book</span></div>
-                      )}
-                      {hasSale && (
-                        <div className="absolute top-2 right-2 bg-secondary px-2 py-1 text-white text-[10px] font-bold rounded-sm uppercase">Sale</div>
-                      )}
-                    </div>
-                    <h4 className="font-headline-md text-body-lg text-on-surface line-clamp-1">{book.title}</h4>
-                    <p className="font-label-md text-label-md text-on-surface-variant uppercase mt-1">{book.author}</p>
-                    <div className="mt-auto pt-unit-sm flex items-center justify-between">
-                      <div className="flex flex-col">
-                        {hasSale && <span className="text-xs text-on-surface-variant line-through">{formatPrice(toCurrencyCompare(best!.comparePrice, best!.comparePriceUsd || 0, currency, usdRate), currency)}</span>}
-                        <span className="font-headline-md text-headline-md text-primary">
-                          {minPrice === maxPrice
-                            ? formatPrice(toCurrencyPrice(minPrice, 0, currency, usdRate), currency)
-                            : formatPrice(toCurrencyPrice(minPrice, 0, currency, usdRate), currency) + " \u2013 " + formatPrice(toCurrencyPrice(maxPrice, 0, currency, usdRate), currency)}
-                        </span>
-                      </div>
-                      <button onClick={(e) => addToCart(e, book)} className="bg-primary text-white p-2 rounded-lg hover:opacity-90 active:scale-95 transition-all">
-                        <span className="material-symbols-outlined">{addingId === book.id ? "check" : "add_shopping_cart"}</span>
-                      </button>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-            {pages > 1 && (
-              <div className="mt-unit-xl flex items-center justify-center gap-2">
-                <button disabled={page <= 1} onClick={() => updateParams({ page: String(page - 1) })} className="w-10 h-10 flex items-center justify-center rounded-lg border border-outline-variant hover:border-primary transition-all text-on-surface-variant hover:text-primary disabled:opacity-40">
-                  <span className="material-symbols-outlined">chevron_left</span>
-                </button>
-                {Array.from({ length: Math.min(pages, 5) }).map((_, i) => {
-                  const p = Math.max(1, Math.min(page - 2, pages - 4)) + i;
-                  if (p > pages) return null;
-                  return (
-                    <button key={p} onClick={() => updateParams({ page: String(p) })} className={`w-10 h-10 flex items-center justify-center rounded-lg ${p === page ? "bg-primary text-white font-bold" : "border border-outline-variant hover:border-primary text-on-surface-variant hover:text-primary"}`}>{p}</button>
-                  );
-                })}
-                <button disabled={page >= pages} onClick={() => updateParams({ page: String(page + 1) })} className="w-10 h-10 flex items-center justify-center rounded-lg border border-outline-variant hover:border-primary transition-all text-on-surface-variant hover:text-primary disabled:opacity-40">
-                  <span className="material-symbols-outlined">chevron_right</span>
-                </button>
+
+            {books === null ? (
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-3.5 gap-y-7 lg:gap-x-6 lg:gap-y-10">
+                {Array.from({ length: 8 }).map((_, i) => <CardSkeleton key={i} />)}
               </div>
+            ) : books.length === 0 ? (
+              <div className="py-16 lg:py-24 flex flex-col items-center text-center gap-3">
+                <span className="w-14 h-14 rounded-2xl bg-tint text-primary grid place-items-center"><span className="material-symbols-outlined text-[28px]">search_off</span></span>
+                <h2 className="font-display font-bold text-2xl">No books match</h2>
+                <p className="text-ink-muted max-w-[40ch]">Try another topic, a different search, or both formats.</p>
+                <button type="button" onClick={() => { setSearchInput(""); router.push("/books"); }} className="mt-2 h-12 px-5 rounded-xl bg-primary text-white font-semibold hover:bg-[#25168a]">Clear filters</button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-3.5 gap-y-7 lg:gap-x-6 lg:gap-y-10">
+                {books.map((b) => <BookCard key={b.id} {...cardProps(b)} />)}
+              </div>
+            )}
+
+            {books !== null && pages > 1 && (
+              <nav aria-label="Pages" className="mt-12 lg:mt-14 flex justify-center items-center gap-2">
+                <button type="button" disabled={page <= 1} onClick={() => update({ page: String(page - 1) }, true)} className="h-11 px-3 rounded-xl border border-line bg-white text-[14.5px] font-semibold text-ink inline-flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed hover:border-primary">
+                  <span className="material-symbols-outlined text-[20px]">chevron_left</span><span className="hidden sm:inline">Previous</span>
+                </button>
+                <span className="sm:hidden px-3 text-sm text-ink-muted">Page {page} of {pages}</span>
+                {pageNums.map((p) => (
+                  <button key={p} type="button" onClick={() => update({ page: String(p) }, true)} aria-current={p === page ? "page" : undefined}
+                    className={`hidden sm:inline-flex w-11 h-11 rounded-xl items-center justify-center text-[14.5px] font-semibold ${p === page ? "bg-primary text-white" : "border border-line bg-white text-ink hover:border-primary"}`}>{p}</button>
+                ))}
+                <button type="button" disabled={page >= pages} onClick={() => update({ page: String(page + 1) }, true)} className="h-11 px-3 rounded-xl border border-line bg-white text-[14.5px] font-semibold text-ink inline-flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed hover:border-primary">
+                  <span className="hidden sm:inline">Next</span><span className="material-symbols-outlined text-[20px]">chevron_right</span>
+                </button>
+              </nav>
             )}
           </div>
         </div>
-      </div>
+      </section>
+
+      <FilterSheet
+        open={sheetOpen}
+        onClose={closeSheet}
+        initial={{ category, format, audio, sort }}
+        categories={categories}
+        allCount={allCount}
+        search={search}
+        onApply={(f) => { setSheetOpen(false); update({ category: f.category, format: f.format, audio: f.audio ? "1" : "", sort: f.sort }); }}
+      />
     </main>
   );
 }
 
 export default function Page() {
   return (
-    <Suspense fallback={
-      <main className="flex-grow pt-32 pb-unit-xl">
-        <div className="max-w-7xl mx-auto px-6">
-          <div className="animate-pulse space-y-4">
-            <div className="h-8 w-48 bg-surface-container rounded" />
-            <div className="h-4 w-64 bg-surface-container rounded" />
-            <div className="grid grid-cols-3 gap-4 mt-8">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="aspect-[3/4] bg-surface-container rounded-lg" />
-              ))}
-            </div>
-          </div>
-        </div>
-      </main>
-    }>
-      <ShopAllBooks />
+    <Suspense fallback={<main className="bg-page min-h-screen" />}>
+      <Shop />
     </Suspense>
   );
 }

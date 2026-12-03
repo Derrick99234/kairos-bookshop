@@ -1,21 +1,18 @@
 "use client";
 
-export default function BooksError({
-  error,
-  reset,
-}: {
-  error: Error & { digest?: string };
-  reset: () => void;
-}) {
+import Link from "next/link";
+
+export default function BooksError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
-    <main className="flex-grow pt-32 pb-unit-xl px-6">
-      <div className="max-w-7xl mx-auto text-center">
-        <span className="material-symbols-outlined text-6xl text-secondary opacity-50 mb-4">auto_stories</span>
-        <h1 className="font-headline-lg text-headline-lg text-primary mb-2">Failed to Load Books</h1>
-        <p className="text-on-surface-variant mb-6">{error.message}</p>
-        <button onClick={reset} className="bg-primary text-white font-label-md py-3 px-unit-md rounded-lg hover:bg-primary-fixed-dim transition-all">
-          Try Again
-        </button>
+    <main className="bg-page text-ink min-h-[70vh] grid place-items-center px-4 py-16 text-center">
+      <div className="flex flex-col items-center gap-3 max-w-md">
+        <span className="w-16 h-16 rounded-2xl bg-blush text-secondary grid place-items-center"><span className="material-symbols-outlined text-[32px]">auto_stories</span></span>
+        <h1 className="font-display font-extrabold text-[30px] leading-[1.1] tracking-[-0.02em]">We couldn&apos;t load the books</h1>
+        <p className="text-ink-muted">Please try again in a moment.</p>
+        <div className="flex flex-col sm:flex-row gap-2.5 mt-2 w-full sm:w-auto">
+          <button onClick={reset} className="h-12 px-5 rounded-xl bg-primary text-white font-semibold hover:bg-[#25168a]">Try again</button>
+          <Link href="/" className="h-12 px-5 rounded-xl border border-line bg-white font-semibold inline-flex items-center justify-center">Go home</Link>
+        </div>
       </div>
     </main>
   );

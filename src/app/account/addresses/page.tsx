@@ -1,193 +1,127 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useSession, signOut } from "next-auth/react";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
+import AccountShell from "@/components/account/AccountShell";
+import { NIGERIAN_STATES } from "@/lib/nigeria";
 
-interface Address {
-  id: string; label: string; street: string; city: string; state: string; country: string; isDefault: boolean;
+interface Address { id: string; label: string; street: string; city: string; state: string; country: string; isDefault: boolean }
+type Form = Omit<Address, "id">;
+
+const BLANK: Form = { label: "", street: "", city: "", state: "", country: "Nigeria", isDefault: false };
+const inputCls = "w-full h-12 px-3.5 rounded-xl border border-line bg-white text-[15px] text-ink placeholder:text-[#8a86a3] outline-none focus:border-primary focus:ring-[3px] focus:ring-tint transition-shadow";
+
+function Field({ label, id, children }: { label: string; id: string; children: React.ReactNode }) {
+  return <div><label htmlFor={id} className="block mb-1.5 text-sm font-semibold">{label}</label>{children}</div>;
 }
 
 export default function AddressesPage() {
-  const { data: session, status } = useSession();
-  const router = useRouter();
-  const [addresses, setAddresses] = useState<Address[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState({ label: "Home", street: "", city: "", state: "", country: "Nigeria", isDefault: false });
+  const { status } = useSession();
+  const [list, setList] = useState<Address[] | null>(null);
+  const [editing, setEditing] = useState<string | "new" | null>(null);
+  const [form, setForm] = useState<Form>(BLANK);
   const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState("");
+  const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (status === "unauthenticated") { router.push("/signin"); return; }
-    if (status !== "authenticated") return;
-    fetchAddresses();
-  }, [status, router]);
+  const load = useCallback(() => {
+    fetch("/api/account/addresses").then((r) => r.json()).then((d) => setList(Array.isArray(d) ? d : [])).catch(() => setList([]));
+  }, []);
+  useEffect(() => { if (status === "authenticated") load(); }, [status, load]);
 
-  async function fetchAddresses() {
-    try {
-      const res = await fetch("/api/account/addresses");
-      const d = await res.json();
-      setAddresses(Array.isArray(d) ? d : []);
-    } catch {} finally { setLoading(false); }
-  }
+  function openNew() { setForm({ ...BLANK, isDefault: !list?.length }); setEditing("new"); setError(""); }
+  function openEdit(a: Address) { setForm({ label: a.label, street: a.street, city: a.city, state: a.state, country: a.country || "Nigeria", isDefault: a.isDefault }); setEditing(a.id); setError(""); }
 
-  function openNew() { setEditingId(null); setForm({ label: "Home", street: "", city: "", state: "", country: "Nigeria", isDefault: false }); setShowForm(true); setFormError(""); }
-
-  function openEdit(a: Address) { setEditingId(a.id); setForm({ label: a.label, street: a.street, city: a.city, state: a.state, country: a.country, isDefault: a.isDefault }); setShowForm(true); setFormError(""); }
-
-  async function handleSubmit(e: React.FormEvent) {
+  async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (!form.street.trim() || !form.city.trim() || !form.state) { setError("Add the street, city and state."); return; }
     setSaving(true);
-    setFormError("");
+    setError("");
     try {
-      const url = editingId ? `/api/account/addresses/${editingId}` : "/api/account/addresses";
-      const method = editingId ? "PATCH" : "POST";
-      const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
-      if (!res.ok) { const d = await res.json(); setFormError(d.error || "Failed to save"); return; }
-      setShowForm(false);
-      setEditingId(null);
-      await fetchAddresses();
-    } catch { setFormError("Something went wrong"); }
-    finally { setSaving(false); }
+      const isNew = editing === "new";
+      const res = await fetch(isNew ? "/api/account/addresses" : `/api/account/addresses/${editing}`, {
+        method: isNew ? "POST" : "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...form, label: form.label.trim() || "Home" }),
+      });
+      if (!res.ok) { const d = await res.json().catch(() => ({})); setError(d.error || "We couldn't save this address."); return; }
+      setEditing(null);
+      load();
+    } finally { setSaving(false); }
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm("Delete this address?")) return;
-    await fetch(`/api/account/addresses/${id}`, { method: "DELETE" });
-    await fetchAddresses();
+  async function remove(a: Address) {
+    if (!confirm(`Remove the address "${a.label}"?`)) return;
+    setList((cur) => cur?.filter((x) => x.id !== a.id) ?? cur);
+    await fetch(`/api/account/addresses/${a.id}`, { method: "DELETE" }).catch(() => {});
+    load();
   }
 
-  async function setDefault(id: string) {
-    await fetch(`/api/account/addresses/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ isDefault: true }) });
-    await fetchAddresses();
+  async function makeDefault(a: Address) {
+    setList((cur) => cur?.map((x) => ({ ...x, isDefault: x.id === a.id })) ?? cur);
+    await fetch(`/api/account/addresses/${a.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ isDefault: true }) }).catch(() => {});
+    load();
   }
 
-  if (status === "loading" || loading) {
-    return (
-      <main className="flex-grow pt-32 pb-unit-xl max-w-6xl mx-auto px-6">
-        <div className="animate-pulse space-y-4"><div className="h-8 w-48 bg-surface-container rounded" /><div className="h-64 bg-surface-container rounded-xl" /></div>
-      </main>
-    );
-  }
+  const formPanel = editing && (
+    <form onSubmit={save} className="bg-white border border-line rounded-[20px] p-5 lg:p-[26px] flex flex-col gap-4">
+      <h2 className="font-display font-bold text-xl">{editing === "new" ? "New address" : "Edit address"}</h2>
+      <Field label="Label" id="label"><input id="label" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder="e.g. Home, Office" className={inputCls} /></Field>
+      <Field label="Street address" id="street"><input id="street" autoComplete="street-address" value={form.street} onChange={(e) => setForm({ ...form, street: e.target.value })} placeholder="House number and street" className={inputCls} /></Field>
+      <div className="grid sm:grid-cols-3 gap-4">
+        <Field label="City" id="city"><input id="city" autoComplete="address-level2" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="e.g. Ikeja" className={inputCls} /></Field>
+        <Field label="State" id="state">
+          <div className="relative">
+            {form.country === "Nigeria" ? (
+              <select id="state" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} className={`${inputCls} appearance-none pr-10`}>
+                <option value="">Choose a state</option>
+                {NIGERIAN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+                {form.state && !NIGERIAN_STATES.includes(form.state) && <option value={form.state}>{form.state}</option>}
+              </select>
+            ) : <input id="state" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} placeholder="State or region" className={inputCls} />}
+            {form.country === "Nigeria" && <span className="material-symbols-outlined absolute right-3 top-3 text-ink-muted pointer-events-none">expand_more</span>}
+          </div>
+        </Field>
+        <Field label="Country" id="country"><input id="country" autoComplete="country-name" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} className={inputCls} /></Field>
+      </div>
+      <label className="flex gap-2.5 items-center text-[14.5px]"><input type="checkbox" checked={form.isDefault} onChange={(e) => setForm({ ...form, isDefault: e.target.checked })} className="w-4 h-4 accent-primary" />Make this my default address</label>
+      {error && <p role="alert" className="rounded-xl bg-blush text-secondary px-3.5 py-3 text-sm">{error}</p>}
+      <div className="flex gap-2.5">
+        <button type="submit" disabled={saving} className="h-12 px-5 rounded-xl bg-primary text-white font-semibold hover:bg-[#25168a] disabled:opacity-60">{saving ? "Saving…" : "Save address"}</button>
+        <button type="button" onClick={() => setEditing(null)} className="h-12 px-5 rounded-xl border border-line bg-white font-semibold">Cancel</button>
+      </div>
+    </form>
+  );
 
   return (
-    <main className="flex-grow pt-32 pb-unit-xl">
-      <div className="max-w-6xl mx-auto px-6">
-        <div className="flex flex-col md:flex-row gap-gutter">
-          <aside className="w-full md:w-64 shrink-0">
-            <div className="bg-surface-container-lowest border border-outline-variant rounded-xl p-unit-md mb-unit-md">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="w-12 h-12 rounded-full bg-primary-container/20 flex items-center justify-center text-primary font-bold text-xl">{session?.user?.name?.charAt(0) || "U"}</div>
-                <div>
-                  <p className="font-label-md">{session?.user?.name}</p>
-                  <p className="text-xs text-on-surface-variant">{session?.user?.email}</p>
+    <AccountShell title="Addresses" sub="Where we deliver your printed copies.">
+      {list === null ? (
+        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4 animate-pulse">{[0, 1].map((i) => <div key={i} className="h-48 rounded-[20px] bg-tint-2" />)}</div>
+      ) : (
+        <div className="flex flex-col gap-5">
+          <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+            {list.map((a) => (
+              <div key={a.id} className={`bg-white rounded-[20px] p-[22px] flex flex-col gap-3 ${a.isDefault ? "border-2 border-primary" : "border border-line"}`}>
+                <div className="flex justify-between items-center gap-2">
+                  <b className="text-base truncate">{a.label || "Address"}</b>
+                  {a.isDefault && <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-primary"><span className="material-symbols-outlined text-[17px]">check_circle</span>Default</span>}
+                </div>
+                <p className="flex-1 text-[14.5px] text-ink-muted leading-relaxed">{a.street}<br />{a.city}, {a.state}<br />{a.country}</p>
+                <div className="flex gap-[18px] pt-3.5 border-t border-line text-sm font-semibold">
+                  <button type="button" onClick={() => openEdit(a)} className="text-primary">Edit</button>
+                  {!a.isDefault && <button type="button" onClick={() => makeDefault(a)} className="text-primary">Make default</button>}
+                  <button type="button" onClick={() => remove(a)} className="text-secondary ml-auto">Remove</button>
                 </div>
               </div>
-            </div>
-            <nav className="bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden">
-              {[
-                { href: "/account", label: "My Orders", icon: "receipt_long", active: false },
-                { href: "/account/wishlist", label: "Wishlist", icon: "favorite", active: false },
-                { href: "/account/profile", label: "My Profile", icon: "person", active: false },
-                { href: "/account/addresses", label: "Saved Addresses", icon: "location_on", active: true },
-              ].map((item) => (
-                <Link key={item.label} href={item.href} className={`flex items-center gap-3 px-unit-md py-3 text-sm transition-colors ${item.active ? "bg-primary-container/10 text-primary font-bold" : "text-on-surface-variant hover:bg-surface-container"}`}>
-                  <span className="material-symbols-outlined text-sm">{item.icon}</span>
-                  {item.label}
-                </Link>
-              ))}
-              <button onClick={() => signOut()} className="w-full flex items-center gap-3 px-unit-md py-3 text-sm text-secondary hover:bg-surface-container transition-colors">
-                <span className="material-symbols-outlined text-sm">logout</span>
-                Logout
+            ))}
+            {editing !== "new" && (
+              <button type="button" onClick={openNew} className="min-h-[190px] rounded-[20px] border-[1.5px] border-dashed border-lilac flex flex-col items-center justify-center gap-2.5 text-primary font-semibold hover:bg-white transition-colors">
+                <span className="w-11 h-11 rounded-xl bg-tint grid place-items-center"><span className="material-symbols-outlined">add</span></span>Add a new address
               </button>
-            </nav>
-          </aside>
-
-          <div className="flex-grow min-w-0">
-            <div className="flex items-center justify-between mb-unit-lg">
-              <h1 className="font-headline-xl text-2xl md:text-headline-xl text-on-surface">Saved Addresses</h1>
-              <button onClick={openNew} className="bg-primary text-white font-label-md py-3 px-unit-lg rounded-lg hover:bg-primary-fixed-dim transition-all active:scale-95 text-sm flex items-center gap-2">
-                <span className="material-symbols-outlined text-sm">add</span> Add Address
-              </button>
-            </div>
-
-            {showForm && (
-              <div className="bg-surface-container-lowest border border-outline-variant rounded-xl p-unit-lg mb-unit-lg">
-                <h3 className="font-headline-md text-headline-md text-on-surface mb-unit-md">{editingId ? "Edit Address" : "New Address"}</h3>
-                {formError && <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-unit-sm rounded-lg mb-unit-md">{formError}</div>}
-                <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-unit-md">
-                  <div>
-                    <label className="font-label-md text-label-md text-on-surface-variant block mb-unit-xs">Label</label>
-                    <select value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} className="w-full h-10 px-unit-sm bg-surface-container-low border border-outline-variant rounded-lg text-sm">
-                      <option>Home</option>
-                      <option>Office</option>
-                      <option>Other</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="font-label-md text-label-md text-on-surface-variant block mb-unit-xs">Country</label>
-                    <input value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} className="w-full h-10 px-unit-sm bg-surface-container-low border border-outline-variant rounded-lg text-sm" />
-                  </div>
-                  <div className="md:col-span-2">
-                    <label className="font-label-md text-label-md text-on-surface-variant block mb-unit-xs">Street Address</label>
-                    <input value={form.street} onChange={(e) => setForm({ ...form, street: e.target.value })} className="w-full h-10 px-unit-sm bg-surface-container-low border border-outline-variant rounded-lg text-sm" required />
-                  </div>
-                  <div>
-                    <label className="font-label-md text-label-md text-on-surface-variant block mb-unit-xs">City</label>
-                    <input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="w-full h-10 px-unit-sm bg-surface-container-low border border-outline-variant rounded-lg text-sm" required />
-                  </div>
-                  <div>
-                    <label className="font-label-md text-label-md text-on-surface-variant block mb-unit-xs">State</label>
-                    <input value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} className="w-full h-10 px-unit-sm bg-surface-container-low border border-outline-variant rounded-lg text-sm" required />
-                  </div>
-                  <div className="md:col-span-2 flex items-center gap-2">
-                    <input checked={form.isDefault} onChange={(e) => setForm({ ...form, isDefault: e.target.checked })} type="checkbox" id="isDefault" className="rounded border-outline text-primary focus:ring-primary" />
-                    <label htmlFor="isDefault" className="text-sm text-on-surface-variant">Set as default address</label>
-                  </div>
-                  <div className="md:col-span-2 flex gap-unit-sm">
-                    <button type="submit" disabled={saving} className="bg-primary text-white font-label-md py-3 px-unit-lg rounded-lg hover:bg-primary-fixed-dim transition-all disabled:opacity-50">
-                      {saving ? "Saving..." : editingId ? "Update Address" : "Add Address"}
-                    </button>
-                    <button type="button" onClick={() => setShowForm(false)} className="border border-outline-variant font-label-md py-3 px-unit-lg rounded-lg hover:bg-surface-container transition-all">Cancel</button>
-                  </div>
-                </form>
-              </div>
-            )}
-
-            {addresses.length === 0 ? (
-              <div className="bg-surface-container-lowest border border-outline-variant rounded-xl p-unit-lg text-center">
-                <span className="material-symbols-outlined text-4xl text-outline opacity-30 mb-2">location_off</span>
-                <p className="text-on-surface-variant mb-4">No saved addresses</p>
-                <button onClick={openNew} className="bg-primary text-white font-label-md py-3 px-unit-lg rounded-lg inline-block hover:bg-primary-fixed-dim transition-all">Add Address</button>
-              </div>
-            ) : (
-              <div className="space-y-unit-md">
-                {addresses.map((a) => (
-                  <div key={a.id} className="bg-surface-container-lowest border border-outline-variant rounded-xl p-unit-md flex items-start justify-between">
-                    <div>
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="font-label-md">{a.label}</span>
-                        {a.isDefault && <span className="bg-primary/10 text-primary text-[10px] font-bold px-2 py-0.5 rounded-full">Default</span>}
-                      </div>
-                      <p className="text-sm text-on-surface-variant">{a.street}</p>
-                      <p className="text-sm text-on-surface-variant">{a.city}, {a.state}, {a.country}</p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {!a.isDefault && <button onClick={() => setDefault(a.id)} className="text-xs text-primary hover:underline">Set Default</button>}
-                      <button onClick={() => openEdit(a)} className="text-xs text-on-surface-variant hover:text-primary"><span className="material-symbols-outlined text-sm">edit</span></button>
-                      <button onClick={() => handleDelete(a.id)} className="text-xs text-secondary hover:text-secondary-fixed-dim"><span className="material-symbols-outlined text-sm">delete</span></button>
-                    </div>
-                  </div>
-                ))}
-              </div>
             )}
           </div>
+          {formPanel}
         </div>
-      </div>
-    </main>
+      )}
+    </AccountShell>
   );
 }

@@ -9,7 +9,7 @@ export async function GET() {
 
   const orders = await prisma.order.findMany({
     where: { userId: session.user.id },
-    include: { items: true },
+    include: { items: { include: { book: { select: { slug: true, imageUrl: true } } } }, shippingAddress: true },
     orderBy: { createdAt: "desc" },
   });
 

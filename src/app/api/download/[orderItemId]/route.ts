@@ -24,8 +24,8 @@ export async function GET(
 
   if (!session?.user?.id) {
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-    const loginUrl = new URL("/api/auth/signin", appUrl);
-    loginUrl.searchParams.set("callbackUrl", req.url);
+    const loginUrl = new URL("/signin", appUrl);
+    loginUrl.searchParams.set("callbackUrl", req.nextUrl.pathname); // relative, so the sign-in page accepts it
     return NextResponse.redirect(loginUrl, 307);
   }
 

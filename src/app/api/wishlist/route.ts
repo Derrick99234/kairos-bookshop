@@ -10,7 +10,7 @@ export async function GET() {
     where: { userId: session.user.id },
     include: {
       book: {
-        include: { category: true, variants: true },
+        include: { category: true, variants: { omit: { downloadUrl: true } } },
       },
     },
     orderBy: { createdAt: "desc" },

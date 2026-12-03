@@ -12,6 +12,7 @@ export async function GET() {
       items: {
         include: {
           variant: {
+            omit: { downloadUrl: true },
             include: { book: true },
           },
         },

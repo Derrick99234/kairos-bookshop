@@ -1,40 +1,47 @@
 import type { Metadata } from "next";
+import InfoPage, { InfoSection } from "@/components/InfoPage";
 
 export const metadata: Metadata = {
   title: "Shipping Information | Kairos Bookshop",
 };
 
+const RATES = [
+  ["Lagos Metro", "1–2 business days", "₦1,500"],
+  ["South-West Nigeria", "2–4 business days", "₦2,500"],
+  ["Other Nigerian States", "3–7 business days", "₦3,500"],
+  ["International", "7–21 business days", "Calculated at checkout"],
+];
+
 export default function ShippingInfo() {
   return (
-    <main className="max-w-3xl mx-auto px-6 py-16">
-      <h1 className="font-headline-lg text-headline-lg font-bold text-on-surface mb-8">Shipping Information</h1>
-      <div className="space-y-6 text-on-surface-variant leading-relaxed">
-        <section>
-          <h2 className="font-headline-md text-headline-md text-on-surface mb-3">Delivery Areas</h2>
-          <p>We currently ship to all 36 states in Nigeria, including the Federal Capital Territory. International shipping is available on select titles — please contact us for a quote.</p>
-        </section>
-        <section>
-          <h2 className="font-headline-md text-headline-md text-on-surface mb-3">Processing Time</h2>
-          <p>Orders are processed within 1–3 business days after payment confirmation. You will receive a notification once your order has been shipped.</p>
-        </section>
-        <section>
-          <h2 className="font-headline-md text-headline-md text-on-surface mb-3">Shipping Rates &amp; Delivery Times</h2>
-          <ul className="list-disc pl-6 space-y-1">
-            <li><strong>Lagos Metro:</strong> 1–2 business days — ₦1,500</li>
-            <li><strong>South-West Nigeria:</strong> 2–4 business days — ₦2,500</li>
-            <li><strong>Other Nigerian States:</strong> 3–7 business days — ₦3,500</li>
-            <li><strong>International:</strong> 7–21 business days — calculated at checkout</li>
-          </ul>
-        </section>
-        <section>
-          <h2 className="font-headline-md text-headline-md text-on-surface mb-3">Order Tracking</h2>
-          <p>A tracking number will be provided once your order is dispatched. You can track your order status from your account dashboard.</p>
-        </section>
-        <section>
-          <h2 className="font-headline-md text-headline-md text-on-surface mb-3">Delivery Issues</h2>
-          <p>If your order has not arrived within the estimated timeframe, please contact our support team at info@kairosbookshop.org or call +234 8135672235.</p>
-        </section>
+    <InfoPage current="/shipping-info" title="Shipping information">
+      <InfoSection title="Delivery areas">
+        <p>We currently ship to all 36 states in Nigeria, including the Federal Capital Territory. International shipping is available on select titles — please contact us for a quote.</p>
+      </InfoSection>
+      <InfoSection title="Processing time">
+        <p>Orders are processed within 1–3 business days after payment confirmation. You will receive a notification once your order has been shipped.</p>
+      </InfoSection>
+      <InfoSection title="Shipping rates & delivery times">
+        <div className="rounded-2xl border border-line bg-white overflow-hidden text-[15px]">
+          {RATES.map(([area, time, price], i) => (
+            <div key={area} className={`grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_180px_200px] gap-x-3 gap-y-0.5 px-[18px] py-3.5 ${i ? "border-t border-line" : ""}`}>
+              <b className="text-ink">{area}</b>
+              <span className="order-3 sm:order-none col-span-2 sm:col-span-1 text-[13.5px] sm:text-[15px] text-ink-muted">{time}</span>
+              <span className="text-right font-semibold text-ink">{price}</span>
+            </div>
+          ))}
+        </div>
+      </InfoSection>
+      <div className="flex gap-3 rounded-[14px] bg-tint-2 px-[18px] py-4 text-[15px]">
+        <span className="material-symbols-outlined text-[22px] text-primary">download</span>
+        <p><b className="text-ink">Softcopies never need shipping.</b> They go to your library the moment you pay.</p>
       </div>
-    </main>
+      <InfoSection title="Order tracking">
+        <p>A tracking number will be provided once your order is dispatched. You can track your order status from your account dashboard.</p>
+      </InfoSection>
+      <InfoSection title="Delivery issues">
+        <p>If your order has not arrived within the estimated timeframe, please contact our support team at <a href="mailto:info@kairosbookshop.org" className="text-primary font-medium">info@kairosbookshop.org</a> or call <a href="tel:+2348135672235" className="text-primary font-medium">+234 813 567 2235</a>.</p>
+      </InfoSection>
+    </InfoPage>
   );
 }

@@ -1,107 +1,70 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useSession, signOut } from "next-auth/react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useCurrency } from "@/lib/useCurrency";
-import { formatPrice, toCurrencyPrice } from "@/lib/price";
+import { useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
+import AccountShell from "@/components/account/AccountShell";
+import { LibraryTile, OrdersList, libraryFrom, useOrders } from "@/components/account/orders";
 
-interface Order {
-  id: string; orderNumber: string; status: string; total: number; createdAt: string;
-  items: { title: string; quantity: number; price: number }[];
+interface Address { street: string; city: string; isDefault: boolean }
+
+function SectionHead({ title, right }: { title: string; right?: React.ReactNode }) {
+  return <div className="flex justify-between items-baseline gap-4 mb-4"><h2 className="font-display font-bold text-[21px] lg:text-2xl">{title}</h2>{right}</div>;
 }
 
-export default function AccountPage() {
+export default function AccountOverview() {
   const { data: session, status } = useSession();
-  const router = useRouter();
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [loading, setLoading] = useState(true);
-  const { currency, usdRate } = useCurrency();
+  const orders = useOrders();
+  const [savedCount, setSavedCount] = useState<number | null>(null);
+  const [address, setAddress] = useState<Address | null | undefined>(undefined);
 
   useEffect(() => {
-    if (status === "unauthenticated") { router.push("/signin"); return; }
     if (status !== "authenticated") return;
-    fetch("/api/orders")
-      .then((r) => r.json())
-      .then((d) => setOrders(Array.isArray(d) ? d : []))
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [status, router]);
+    fetch("/api/wishlist").then((r) => r.json()).then((d) => setSavedCount(Array.isArray(d) ? d.length : 0)).catch(() => setSavedCount(0));
+    fetch("/api/account/addresses").then((r) => r.json()).then((d: Address[]) => setAddress(Array.isArray(d) ? d.find((a) => a.isDefault) || d[0] || null : null)).catch(() => setAddress(null));
+  }, [status]);
 
-  if (status === "loading" || loading) {
-    return (
-      <main className="flex-grow pt-32 pb-unit-xl max-w-6xl mx-auto px-6">
-        <div className="animate-pulse space-y-4"><div className="h-8 w-48 bg-surface-container rounded" /><div className="h-64 bg-surface-container rounded-xl" /></div>
-      </main>
-    );
-  }
+  const first = session?.user?.name?.split(" ")[0];
+  const library = orders ? libraryFrom(orders) : null;
 
   return (
-    <main className="flex-grow pt-32 pb-unit-xl">
-      <div className="max-w-6xl mx-auto px-6">
-        <div className="flex flex-col md:flex-row gap-gutter">
-          <aside className="w-full md:w-64 shrink-0">
-            <div className="bg-surface-container-lowest border border-outline-variant rounded-xl p-unit-md mb-unit-md">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="w-12 h-12 rounded-full bg-primary-container/20 flex items-center justify-center text-primary font-bold text-xl">{session?.user?.name?.charAt(0) || "U"}</div>
-                <div>
-                  <p className="font-label-md">{session?.user?.name}</p>
-                  <p className="text-xs text-on-surface-variant">{session?.user?.email}</p>
-                </div>
-              </div>
+    <AccountShell title={first ? `Welcome back, ${first}` : "Welcome back"} sub="Download your books, follow your orders and manage your details.">
+      <div className="flex flex-col gap-10">
+        <section>
+          <SectionHead title="Your library" right={library && library.length > 0 && <span className="text-sm text-ink-muted">{library.length} {library.length === 1 ? "softcopy" : "softcopies"}</span>} />
+          {library === null ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4 animate-pulse">{[0, 1, 2, 3].map((i) => <div key={i} className="h-60 rounded-[14px] bg-tint-2" />)}</div>
+          ) : library.length === 0 ? (
+            <div className="bg-white border border-line rounded-[20px] p-6 flex flex-col sm:flex-row sm:items-center gap-4">
+              <span className="w-12 h-12 rounded-xl bg-tint text-primary grid place-items-center shrink-0"><span className="material-symbols-outlined">menu_book</span></span>
+              <div className="flex-1"><b className="block">No softcopies yet</b><span className="text-sm text-ink-muted">Softcopies you buy appear here, ready to download on any device.</span></div>
+              <Link href="/books" className="h-11 px-4 rounded-xl bg-primary text-white font-semibold inline-flex items-center justify-center">Browse books</Link>
             </div>
-            <nav className="bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden">
-              {[
-                { href: "/account", label: "My Orders", icon: "receipt_long", active: true },
-                { href: "/account/wishlist", label: "Wishlist", icon: "favorite", active: false },
-                { href: "/account/profile", label: "My Profile", icon: "person", active: false },
-                { href: "/account/addresses", label: "Saved Addresses", icon: "location_on", active: false },
-              ].map((item) => (
-                <Link key={item.label} href={item.href} className={`flex items-center gap-3 px-unit-md py-3 text-sm transition-colors ${item.active ? "bg-primary-container/10 text-primary font-bold" : "text-on-surface-variant hover:bg-surface-container"}`}>
-                  <span className="material-symbols-outlined text-sm">{item.icon}</span>
-                  {item.label}
-                </Link>
-              ))}
-              <button onClick={() => signOut()} className="w-full flex items-center gap-3 px-unit-md py-3 text-sm text-secondary hover:bg-surface-container transition-colors">
-                <span className="material-symbols-outlined text-sm">logout</span>
-                Logout
-              </button>
-            </nav>
-          </aside>
+          ) : (
+            <div className="flex sm:grid sm:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-[18px] overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0">
+              {library.map((i) => <div key={i.id} className="shrink-0 w-[150px] sm:w-auto"><LibraryTile item={i} /></div>)}
+            </div>
+          )}
+        </section>
 
-          <div className="flex-grow min-w-0">
-            <h1 className="font-headline-xl text-2xl md:text-headline-xl text-on-surface mb-unit-lg">My Orders</h1>
-            {orders.length === 0 ? (
-              <div className="bg-surface-container-lowest border border-outline-variant rounded-xl p-unit-lg text-center">
-                <span className="material-symbols-outlined text-4xl text-outline opacity-30 mb-2">receipt_long</span>
-                <p className="text-on-surface-variant mb-4">No orders yet</p>
-                <Link href="/books" className="bg-primary text-white font-label-md py-3 px-unit-lg rounded-lg inline-block hover:bg-primary-fixed-dim transition-all">Start Shopping</Link>
-              </div>
-            ) : (
-              <div className="space-y-unit-md">
-                {orders.map((order) => (
-                  <Link key={order.id} href={`/account/orders/${order.id}`} className="bg-surface-container-lowest border border-outline-variant rounded-xl p-unit-md block hover:shadow-sm transition-all">
-                    <div className="flex items-center justify-between mb-unit-sm">
-                      <span className="font-label-md text-primary">#{order.orderNumber}</span>
-                      <span className={`px-2 py-0.5 rounded text-xs font-bold ${
-                        order.status === "DELIVERED" ? "bg-green-100 text-green-700" :
-                        order.status === "CANCELLED" ? "bg-red-100 text-red-700" :
-                        "bg-orange-100 text-orange-700"
-                      }`}>{order.status}</span>
-                    </div>
-                    <p className="text-sm text-on-surface-variant">{order.items.map((i) => `${i.title} x${i.quantity}`).join(", ")}</p>
-                    <div className="flex items-center justify-between mt-unit-sm">
-                      <span className="text-xs text-on-surface-variant">{new Date(order.createdAt).toLocaleDateString()}</span>
-                      <span className="font-bold text-primary">{formatPrice(toCurrencyPrice(order.total, 0, currency, usdRate), currency)}</span>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+        <section>
+          <SectionHead title="Recent orders" right={orders && orders.length > 0 && <Link href="/account/orders" className="font-semibold text-[15px] text-primary">All orders</Link>} />
+          {orders === null ? <div className="h-40 rounded-[20px] bg-tint-2 animate-pulse" />
+            : orders.length === 0 ? <p className="text-ink-muted">You haven&apos;t placed an order yet.</p>
+            : <OrdersList orders={orders.slice(0, 3)} />}
+        </section>
+
+        <section className="grid sm:grid-cols-2 gap-4">
+          <Link href="/account/wishlist" className="bg-white border border-line rounded-[20px] p-[22px] flex flex-col gap-3.5 hover:border-primary/40 transition-colors">
+            <span className="flex justify-between"><span className="w-11 h-11 rounded-xl bg-tint text-primary grid place-items-center"><span className="material-symbols-outlined text-[22px]">favorite</span></span><span className="material-symbols-outlined text-ink-muted">arrow_forward</span></span>
+            <span><b className="block text-base">Saved books</b><span className="text-sm text-ink-muted">{savedCount === null ? "…" : savedCount === 0 ? "Nothing saved yet" : `${savedCount} ${savedCount === 1 ? "book" : "books"} saved for later`}</span></span>
+          </Link>
+          <Link href="/account/addresses" className="bg-white border border-line rounded-[20px] p-[22px] flex flex-col gap-3.5 hover:border-primary/40 transition-colors">
+            <span className="flex justify-between"><span className="w-11 h-11 rounded-xl bg-tint text-primary grid place-items-center"><span className="material-symbols-outlined text-[22px]">location_on</span></span><span className="material-symbols-outlined text-ink-muted">arrow_forward</span></span>
+            <span><b className="block text-base">Delivery address</b><span className="text-sm text-ink-muted line-clamp-1">{address === undefined ? "…" : address ? `${address.street}, ${address.city}` : "Add an address for printed copies"}</span></span>
+          </Link>
+        </section>
       </div>
-    </main>
+    </AccountShell>
   );
 }

@@ -122,35 +122,6 @@ export default function About() {
           </div>
         </section>
       </main>
-      {/* Footer */}
-
-      <script dangerouslySetInnerHTML={{
-        __html: `
-          const observerOptions = { threshold: 0.5 };
-          const observer = new IntersectionObserver((entries) => {
-            entries.forEach(entry => {
-              if (entry.isIntersecting) {
-                entry.target.classList.add('animate-pulse');
-                setTimeout(() => entry.target.classList.remove('animate-pulse'), 1000);
-              }
-            });
-          }, observerOptions);
-          document.querySelectorAll('.font-headline-lg').forEach(stat => {
-            observer.observe(stat);
-          });
-          const navLinks = document.querySelectorAll('nav a');
-          navLinks.forEach(link => {
-            link.addEventListener('mouseenter', () => {
-              if (!link.classList.contains('text-primary')) {
-                link.style.transform = 'translateY(-2px)';
-              }
-            });
-            link.addEventListener('mouseleave', () => {
-              link.style.transform = 'translateY(0)';
-            });
-          });
-        `
-      }} />
     </>
   );
 }

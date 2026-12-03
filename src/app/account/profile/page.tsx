@@ -1,165 +1,120 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSession, signOut } from "next-auth/react";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { useSession } from "next-auth/react";
+import AccountShell, { Panel } from "@/components/account/AccountShell";
+
+interface Profile { name: string; email: string; phone: string; hasPassword: boolean; providers: string[] }
+
+const inputCls = "w-full h-12 px-3.5 rounded-xl border border-line bg-white text-[15px] text-ink placeholder:text-[#8a86a3] outline-none focus:border-primary focus:ring-[3px] focus:ring-tint transition-shadow disabled:bg-page disabled:text-ink-muted";
+
+function Field({ label, id, hint, children }: { label: string; id: string; hint?: string; children: React.ReactNode }) {
+  return <div><label htmlFor={id} className="block mb-1.5 text-sm font-semibold">{label}</label>{children}{hint && <p className="mt-1.5 text-[13px] text-ink-muted">{hint}</p>}</div>;
+}
+
+function Note({ tone, children }: { tone: "error" | "success"; children: React.ReactNode }) {
+  return <p role={tone === "error" ? "alert" : "status"} className={`rounded-xl px-3.5 py-3 text-sm ${tone === "error" ? "bg-blush text-secondary" : "bg-tint text-primary"}`}>{children}</p>;
+}
 
 export default function ProfilePage() {
-  const { data: session, status, update } = useSession();
-  const router = useRouter();
-
-  const [name, setName] = useState("");
+  const { status, update } = useSession();
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [first, setFirst] = useState("");
+  const [last, setLast] = useState("");
   const [phone, setPhone] = useState("");
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [profileError, setProfileError] = useState("");
+  const [msg, setMsg] = useState<{ tone: "error" | "success"; text: string } | null>(null);
 
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [changing, setChanging] = useState(false);
-  const [passwordError, setPasswordError] = useState("");
-  const [passwordDone, setPasswordDone] = useState(false);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwMsg, setPwMsg] = useState<{ tone: "error" | "success"; text: string } | null>(null);
 
   useEffect(() => {
-    if (status === "unauthenticated") { router.push("/signin"); return; }
-    if (session?.user) {
-      setName(session.user.name || "");
-    }
-  }, [status, router, session]);
+    if (status !== "authenticated") return;
+    fetch("/api/account/profile").then((r) => r.json()).then((p: Profile) => {
+      setProfile(p);
+      const parts = (p.name || "").trim().split(/\s+/);
+      setFirst(parts[0] || "");
+      setLast(parts.slice(1).join(" "));
+      setPhone(p.phone || "");
+    }).catch(() => {});
+  }, [status]);
 
-  async function handleProfileSave(e: React.FormEvent) {
+  async function saveDetails(e: React.FormEvent) {
     e.preventDefault();
+    const name = `${first} ${last}`.trim();
+    if (!name) { setMsg({ tone: "error", text: "Add your name." }); return; }
     setSaving(true);
-    setProfileError("");
-    setSaved(false);
+    setMsg(null);
     try {
-      const res = await fetch("/api/account/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, phone }),
-      });
-      if (!res.ok) { const d = await res.json(); setProfileError(d.error || "Failed to update"); return; }
-      setSaved(true);
-      await update();
-    } catch { setProfileError("Something went wrong"); }
+      const res = await fetch("/api/account/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, phone: phone.trim() }) });
+      if (!res.ok) throw new Error();
+      await update?.({ name });
+      setMsg({ tone: "success", text: "Your details are saved." });
+    } catch { setMsg({ tone: "error", text: "We couldn't save your details. Please try again." }); }
     finally { setSaving(false); }
   }
 
-  async function handlePasswordChange(e: React.FormEvent) {
+  async function changePassword(e: React.FormEvent) {
     e.preventDefault();
-    setPasswordError("");
-    setPasswordDone(false);
-    if (newPassword !== confirmPassword) { setPasswordError("Passwords do not match"); return; }
-    if (newPassword.length < 8) { setPasswordError("Password must be at least 8 characters"); return; }
-    setChanging(true);
+    setPwMsg(null);
+    if (next.length < 8) return setPwMsg({ tone: "error", text: "Your new password needs at least 8 characters." });
+    if (next !== confirmPw) return setPwMsg({ tone: "error", text: "The new passwords don't match." });
+    setPwSaving(true);
     try {
-      const res = await fetch("/api/account/password", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
-      if (!res.ok) { const d = await res.json(); setPasswordError(d.error || "Failed to change password"); return; }
-      setPasswordDone(true);
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-    } catch { setPasswordError("Something went wrong"); }
-    finally { setChanging(false); }
+      const res = await fetch("/api/account/password", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ currentPassword: current, newPassword: next }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { setPwMsg({ tone: "error", text: d.error || "We couldn't update your password." }); return; }
+      setCurrent(""); setNext(""); setConfirmPw("");
+      setPwMsg({ tone: "success", text: "Your password is updated." });
+    } finally { setPwSaving(false); }
   }
 
-  if (status === "loading") {
-    return (
-      <main className="flex-grow pt-32 pb-unit-xl max-w-6xl mx-auto px-6">
-        <div className="animate-pulse space-y-4"><div className="h-8 w-48 bg-surface-container rounded" /><div className="h-64 bg-surface-container rounded-xl" /></div>
-      </main>
-    );
-  }
+  const google = profile?.providers.includes("google");
 
   return (
-    <main className="flex-grow pt-32 pb-unit-xl">
-      <div className="max-w-6xl mx-auto px-6">
-        <div className="flex flex-col md:flex-row gap-gutter">
-          <aside className="w-full md:w-64 shrink-0">
-            <div className="bg-surface-container-lowest border border-outline-variant rounded-xl p-unit-md mb-unit-md">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="w-12 h-12 rounded-full bg-primary-container/20 flex items-center justify-center text-primary font-bold text-xl">{session?.user?.name?.charAt(0) || "U"}</div>
-                <div>
-                  <p className="font-label-md">{session?.user?.name}</p>
-                  <p className="text-xs text-on-surface-variant">{session?.user?.email}</p>
-                </div>
+    <AccountShell title="Profile" sub="Your details and password.">
+      {!profile ? <div className="h-96 rounded-[20px] bg-tint-2 animate-pulse" /> : (
+        <div className="flex flex-col gap-4 max-w-[760px]">
+          <Panel>
+            <form onSubmit={saveDetails} className="flex flex-col gap-4">
+              <h2 className="font-display font-bold text-xl">Personal details</h2>
+              <div className="grid sm:grid-cols-2 gap-4">
+                <Field label="First name" id="first"><input id="first" autoComplete="given-name" value={first} onChange={(e) => setFirst(e.target.value)} className={inputCls} /></Field>
+                <Field label="Last name" id="last"><input id="last" autoComplete="family-name" value={last} onChange={(e) => setLast(e.target.value)} className={inputCls} /></Field>
               </div>
-            </div>
-            <nav className="bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden">
-              {[
-                { href: "/account", label: "My Orders", icon: "receipt_long", active: false },
-                { href: "/account/wishlist", label: "Wishlist", icon: "favorite", active: false },
-                { href: "/account/profile", label: "My Profile", icon: "person", active: true },
-                { href: "/account/addresses", label: "Saved Addresses", icon: "location_on", active: false },
-              ].map((item) => (
-                <Link key={item.label} href={item.href} className={`flex items-center gap-3 px-unit-md py-3 text-sm transition-colors ${item.active ? "bg-primary-container/10 text-primary font-bold" : "text-on-surface-variant hover:bg-surface-container"}`}>
-                  <span className="material-symbols-outlined text-sm">{item.icon}</span>
-                  {item.label}
-                </Link>
-              ))}
-              <button onClick={() => signOut()} className="w-full flex items-center gap-3 px-unit-md py-3 text-sm text-secondary hover:bg-surface-container transition-colors">
-                <span className="material-symbols-outlined text-sm">logout</span>
-                Logout
-              </button>
-            </nav>
-          </aside>
+              <Field label="Email address" id="email" hint="This is the email you sign in with. Contact us if you need to change it."><input id="email" type="email" value={profile.email} disabled className={inputCls} /></Field>
+              <Field label="Phone number" id="phone"><input id="phone" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+234 800 000 0000" className={inputCls} /></Field>
+              {msg && <Note tone={msg.tone}>{msg.text}</Note>}
+              <div><button type="submit" disabled={saving} className="h-12 px-5 rounded-xl bg-primary text-white font-semibold hover:bg-[#25168a] disabled:opacity-60">{saving ? "Saving…" : "Save changes"}</button></div>
+            </form>
+          </Panel>
 
-          <div className="flex-grow min-w-0 space-y-unit-lg">
-            <div className="bg-surface-container-lowest border border-outline-variant rounded-xl p-unit-lg">
-              <h2 className="font-headline-md text-headline-md text-on-surface mb-unit-md">Profile Information</h2>
-              {saved && <div className="bg-green-50 border border-green-200 text-green-700 text-sm p-unit-sm rounded-lg mb-unit-md">Profile updated successfully!</div>}
-              {profileError && <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-unit-sm rounded-lg mb-unit-md">{profileError}</div>}
-              <form onSubmit={handleProfileSave} className="space-y-unit-md">
-                <div>
-                  <label className="font-label-md text-label-md text-on-surface-variant block mb-unit-xs">Name</label>
-                  <input value={name} onChange={(e) => setName(e.target.value)} className="w-full h-10 px-unit-sm bg-surface-container-low border border-outline-variant rounded-lg text-sm" required />
+          {profile.hasPassword && (
+            <Panel>
+              <form onSubmit={changePassword} className="flex flex-col gap-4">
+                <h2 className="font-display font-bold text-xl">Change password</h2>
+                <Field label="Current password" id="current"><input id="current" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} placeholder="Enter your current password" className={inputCls} required /></Field>
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <Field label="New password" id="new" hint="At least 8 characters."><input id="new" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} className={inputCls} required /></Field>
+                  <Field label="Confirm new password" id="confirm"><input id="confirm" type="password" autoComplete="new-password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} className={inputCls} required /></Field>
                 </div>
-                <div>
-                  <label className="font-label-md text-label-md text-on-surface-variant block mb-unit-xs">Email</label>
-                  <input value={session?.user?.email || ""} className="w-full h-10 px-unit-sm bg-surface-container-low border border-outline-variant rounded-lg text-sm cursor-not-allowed opacity-70" disabled />
-                  <p className="text-xs text-on-surface-variant mt-1">Email cannot be changed.</p>
-                </div>
-                <div>
-                  <label className="font-label-md text-label-md text-on-surface-variant block mb-unit-xs">Phone</label>
-                  <input value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full h-10 px-unit-sm bg-surface-container-low border border-outline-variant rounded-lg text-sm" placeholder="+234..." />
-                </div>
-                <button type="submit" disabled={saving} className="bg-primary text-white font-label-md py-3 px-unit-lg rounded-lg hover:bg-primary-fixed-dim transition-all active:scale-95 disabled:opacity-50">
-                  {saving ? "Saving..." : "Save Changes"}
-                </button>
+                {pwMsg && <Note tone={pwMsg.tone}>{pwMsg.text}</Note>}
+                <div><button type="submit" disabled={pwSaving} className="h-12 px-5 rounded-xl border border-line bg-white font-semibold hover:border-primary disabled:opacity-60">{pwSaving ? "Updating…" : "Update password"}</button></div>
               </form>
-            </div>
+            </Panel>
+          )}
 
-            <div className="bg-surface-container-lowest border border-outline-variant rounded-xl p-unit-lg">
-              <h2 className="font-headline-md text-headline-md text-on-surface mb-unit-md">Change Password</h2>
-              {passwordDone && <div className="bg-green-50 border border-green-200 text-green-700 text-sm p-unit-sm rounded-lg mb-unit-md">Password changed successfully!</div>}
-              {passwordError && <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-unit-sm rounded-lg mb-unit-md">{passwordError}</div>}
-              <form onSubmit={handlePasswordChange} className="space-y-unit-md">
-                <div>
-                  <label className="font-label-md text-label-md text-on-surface-variant block mb-unit-xs">Current Password</label>
-                  <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} className="w-full h-10 px-unit-sm bg-surface-container-low border border-outline-variant rounded-lg text-sm" required />
-                </div>
-                <div>
-                  <label className="font-label-md text-label-md text-on-surface-variant block mb-unit-xs">New Password</label>
-                  <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full h-10 px-unit-sm bg-surface-container-low border border-outline-variant rounded-lg text-sm" required />
-                </div>
-                <div>
-                  <label className="font-label-md text-label-md text-on-surface-variant block mb-unit-xs">Confirm New Password</label>
-                  <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="w-full h-10 px-unit-sm bg-surface-container-low border border-outline-variant rounded-lg text-sm" required />
-                </div>
-                <button type="submit" disabled={changing} className="bg-secondary text-white font-label-md py-3 px-unit-lg rounded-lg hover:brightness-110 transition-all active:scale-95 disabled:opacity-50">
-                  {changing ? "Changing..." : "Change Password"}
-                </button>
-              </form>
-            </div>
-          </div>
+          {google && (
+            <Panel className="!p-[22px] flex items-center gap-3.5">
+              <span className="w-11 h-11 rounded-xl bg-tint text-primary grid place-items-center shrink-0"><span className="material-symbols-outlined text-[22px]">link</span></span>
+              <div><b className="block text-[15.5px]">Signed in with Google</b><span className="text-sm text-ink-muted">You can sign in with your Google account{profile.hasPassword ? " or your password" : ""}.</span></div>
+            </Panel>
+          )}
         </div>
-      </div>
-    </main>
+      )}
+    </AccountShell>
   );
 }

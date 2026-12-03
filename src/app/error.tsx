@@ -1,27 +1,18 @@
 "use client";
 
-export default function Error({
-  error,
-  reset,
-}: {
-  error: Error & { digest?: string };
-  reset: () => void;
-}) {
+import Link from "next/link";
+
+export default function Error({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
-    <main className="flex-grow flex items-center justify-center pt-28 pb-unit-xl px-6">
-      <div className="text-center max-w-md">
-        <span className="material-symbols-outlined text-8xl text-secondary opacity-50 block mb-4">error</span>
-        <h1 className="font-headline-xl text-headline-xl text-primary mb-2">Something Went Wrong</h1>
-        <p className="text-on-surface-variant font-body-lg mb-2">
-          An unexpected error occurred. Please try again.
-        </p>
-        <p className="text-sm text-outline mb-6 font-mono">{error.message}</p>
-        <button
-          onClick={reset}
-          className="bg-primary text-white font-label-md py-4 px-unit-lg rounded-lg inline-block hover:bg-primary-fixed-dim transition-all"
-        >
-          Try Again
-        </button>
+    <main className="bg-page text-ink min-h-[70vh] grid place-items-center px-4 py-16 text-center">
+      <div className="flex flex-col items-center gap-3 max-w-md">
+        <span className="w-16 h-16 rounded-2xl bg-blush text-secondary grid place-items-center"><span className="material-symbols-outlined text-[32px]">error</span></span>
+        <h1 className="font-display font-extrabold text-[30px] lg:text-[36px] leading-[1.1] tracking-[-0.02em]">Something went wrong</h1>
+        <p className="text-ink-muted">Sorry, this page didn&apos;t load properly. Please try again.</p>
+        <div className="flex flex-col sm:flex-row gap-2.5 mt-2 w-full sm:w-auto">
+          <button onClick={reset} className="h-12 px-5 rounded-xl bg-primary text-white font-semibold hover:bg-[#25168a]">Try again</button>
+          <Link href="/" className="h-12 px-5 rounded-xl border border-line bg-white font-semibold inline-flex items-center justify-center">Go home</Link>
+        </div>
       </div>
     </main>
   );
