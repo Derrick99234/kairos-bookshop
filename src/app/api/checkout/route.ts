@@ -4,6 +4,7 @@ import { initializePayment } from "@/lib/paystack";
 import { generateOrderNumber, ok, err } from "@/lib/utils";
 import crypto from "crypto";
 import { deliveryFee } from "@/lib/delivery";
+import { getPublicStoreSettings } from "@/lib/settings";
 
 export async function POST(req: Request) {
   const session = await auth();
@@ -58,7 +59,8 @@ export async function POST(req: Request) {
       .filter((item) => item.variant.format !== "HARDCOPY")
       .reduce((sum, item) => sum + item.variant.price * item.quantity, 0);
     const subtotal = hardSubtotal + softSubtotal;
-    const shipping = deliveryFee(hardSubtotal, hasPrinted);
+    const store = await getPublicStoreSettings();
+    const shipping = deliveryFee(hardSubtotal, hasPrinted, store.deliveryFee, store.freeDeliveryFrom);
     const total = subtotal + shipping;
     const orderNumber = generateOrderNumber();
 

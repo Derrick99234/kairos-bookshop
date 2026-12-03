@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useCurrency } from "@/lib/useCurrency";
 import { useCartCount } from "@/lib/useCartCount";
 import { formatPrice, toCurrencyPrice } from "@/lib/price";
-import { deliveryFee, FREE_DELIVERY_FROM } from "@/lib/delivery";
+import { deliveryFee } from "@/lib/delivery";
 import { BookCard, CardSkeleton, formatName, useBookActions, type Book } from "@/components/BookCard";
 import OrderTotals from "@/components/OrderTotals";
 
@@ -68,7 +68,7 @@ export default function CartPage() {
   const router = useRouter();
   const [cart, setCart] = useState<Cart | null>(null);
   const [loading, setLoading] = useState(true);
-  const { currency, usdRate } = useCurrency();
+  const { currency, usdRate, deliveryFee: fee, freeDeliveryFrom } = useCurrency();
   const { optimisticRemove } = useCartCount();
 
   useEffect(() => {
@@ -105,18 +105,18 @@ export default function CartPage() {
   const hasPrinted = printed.length > 0;
   const printedSubtotal = printed.reduce((s, i) => s + i.variant.price * i.quantity, 0);
   const subtotal = cart.items.reduce((s, i) => s + i.variant.price * i.quantity, 0);
-  const shipping = deliveryFee(printedSubtotal, hasPrinted);
+  const shipping = deliveryFee(printedSubtotal, hasPrinted, fee, freeDeliveryFrom);
   const count = cart.items.reduce((n, i) => n + i.quantity, 0);
-  const toFree = Math.max(0, FREE_DELIVERY_FROM - printedSubtotal);
+  const toFree = Math.max(0, freeDeliveryFrom - printedSubtotal);
   const money = (n: number, usd = 0) => formatPrice(toCurrencyPrice(n, usd, currency, usdRate), currency);
 
-  const freeBar = hasPrinted && (
+  const freeBar = hasPrinted && freeDeliveryFrom > 0 && (
     <div className="bg-tint-2 rounded-2xl px-4 lg:px-[18px] py-4 flex flex-col gap-2.5">
       <span className="flex items-center gap-2.5 text-[14.5px]">
         <span className="material-symbols-outlined text-[20px] text-primary">local_shipping</span>
         {toFree > 0 ? <span>Add <b>{money(toFree)}</b> more in printed books for free delivery.</span> : <span><b>You get free delivery</b> on your printed books.</span>}
       </span>
-      <div className="h-1.5 rounded-full bg-white overflow-hidden"><div className="h-full bg-primary rounded-full transition-all" style={{ width: `${Math.min(100, (printedSubtotal / FREE_DELIVERY_FROM) * 100)}%` }} /></div>
+      <div className="h-1.5 rounded-full bg-white overflow-hidden"><div className="h-full bg-primary rounded-full transition-all" style={{ width: `${Math.min(100, (printedSubtotal / freeDeliveryFrom) * 100)}%` }} /></div>
     </div>
   );
 
