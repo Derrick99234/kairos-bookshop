@@ -39,7 +39,15 @@ export async function GET(
     return NextResponse.json({ error: "Not available for download" }, { status: 403 });
   }
 
-  const downloadUrl = orderItem.variant?.downloadUrl;
+  // If the item lost its link to a format (e.g. the format was replaced), use the book's current file for the same format.
+  let downloadUrl = orderItem.variant?.downloadUrl;
+  if (!downloadUrl) {
+    const current = await prisma.bookVariant.findFirst({
+      where: { bookId: orderItem.bookId, format: orderItem.format },
+      select: { downloadUrl: true },
+    });
+    downloadUrl = current?.downloadUrl;
+  }
   if (!downloadUrl) {
     return NextResponse.json({ error: "Download not available" }, { status: 404 });
   }
