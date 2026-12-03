@@ -1,215 +1,162 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import ImageUpload from "@/components/ImageUpload";
+import { useEffect, useState } from "react";
+import { api, btnPrimary, btnSecondary, card, Field, Icon, input, PageHeader, Spinner, textarea, useToast } from "@/components/admin/ui";
 
-interface Category {
-  id: string; name: string; slug: string; description: string; imageUrl: string;
-  _count: { books: number };
-}
+interface Category { id: string; name: string; slug: string; description: string; imageUrl: string; icon: string; sortOrder: number; _count: { books: number } }
 
-const CATEGORY_ICONS: Record<string, string> = {
-  "Spiritual Growth": "shield", "Prayer": "volunteer_activism", "Faith": "all_inclusive",
-  "Prophetic": "visibility", "Leadership": "groups", "Bible Study": "menu_book",
-  "Marriage": "favorite", "Devotional": "auto_awesome",
-};
+const ICONS = ["self_improvement", "bolt", "church", "volunteer_activism", "healing", "lock_open", "payments", "visibility", "spa", "local_fire_department", "shield", "menu_book", "trending_up", "person", "groups", "favorite", "auto_stories", "school", "event", "category"];
+const slugify = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+type Draft = { id?: string; name: string; slug: string; description: string; icon: string; books: number };
 
-export default function AdminCategories() {
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
-  const [editing, setEditing] = useState<Category | null>(null);
-  const [search, setSearch] = useState("");
-  const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
-  const [form, setForm] = useState({ name: "", slug: "", description: "", imageUrl: "" });
+export default function CategoriesPage() {
+  const toast = useToast();
+  const [cats, setCats] = useState<Category[] | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const showToast = useCallback((message: string, type: "success" | "error") => {
-    setToast({ message, type });
-    setTimeout(() => setToast(null), 3000);
+  const load = () => api<Category[]>("/api/admin/categories").then((c) => { setCats(c); return c; });
+  useEffect(() => {
+    load().then((c) => { const first = c.find((x) => x._count.books > 0) ?? c[0]; if (first) select(first); }).catch((e) => toast(e.message, "error"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function loadCategories() {
-    setLoading(true);
-    fetch("/api/admin/categories")
-      .then((r) => r.json())
-      .then(setCategories)
-      .catch(() => showToast("Failed to load categories", "error"))
-      .finally(() => setLoading(false));
+  function select(c: Category) {
+    setDraft({ id: c.id, name: c.name, slug: c.slug, description: c.description, icon: c.icon || "category", books: c._count.books });
+    setSlugTouched(true);
+    setConfirmDelete(false);
+  }
+  function startNew() {
+    setDraft({ name: "", slug: "", description: "", icon: "category", books: 0 });
+    setSlugTouched(false);
+    setConfirmDelete(false);
   }
 
-  useEffect(() => { loadCategories(); }, []);
-
-  function openCreate() {
-    setEditing(null);
-    setForm({ name: "", slug: "", description: "", imageUrl: "" });
-    setShowForm(true);
-  }
-
-  function openEdit(cat: Category) {
-    setEditing(cat);
-    setForm({ name: cat.name, slug: cat.slug, description: cat.description, imageUrl: cat.imageUrl });
-    setShowForm(true);
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const url = editing ? `/api/admin/categories/${editing.id}` : "/api/admin/categories";
-    const method = editing ? "PUT" : "POST";
+  async function save() {
+    if (!draft) return;
+    if (!draft.name.trim()) return toast("Give the category a name.", "error");
+    setSaving(true);
     try {
-      const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
-      if (!res.ok) { const d = await res.json(); throw new Error(d.error || "Request failed"); }
-      setShowForm(false);
-      showToast(editing ? "Category updated" : "Category created", "success");
-      loadCategories();
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Something went wrong", "error");
-    }
+      const body = { name: draft.name.trim(), slug: draft.slug || slugify(draft.name), description: draft.description, icon: draft.icon };
+      const saved = await api<Category>(draft.id ? `/api/admin/categories/${draft.id}` : "/api/admin/categories", { method: draft.id ? "PUT" : "POST", json: body });
+      const fresh = await load();
+      const match = fresh.find((c) => c.id === saved.id);
+      if (match) select(match);
+      toast(draft.id ? "Category saved" : "Category added. It stays hidden until it has a book.");
+    } catch (e) { toast((e as Error).message, "error"); }
+    setSaving(false);
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm("Delete this category?")) return;
+  async function remove() {
+    if (!draft?.id) return;
     try {
-      const res = await fetch(`/api/admin/categories/${id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Delete failed");
-      showToast("Category deleted", "success");
-      loadCategories();
-    } catch {
-      showToast("Failed to delete category", "error");
-    }
+      await api(`/api/admin/categories/${draft.id}`, { method: "DELETE" });
+      toast("Category deleted");
+      const fresh = await load();
+      if (fresh[0]) select(fresh[0]); else setDraft(null);
+    } catch (e) { toast((e as Error).message, "error"); }
+    setConfirmDelete(false);
   }
 
-  const active = categories.length;
-  const totalBooks = categories.reduce((s, c) => s + c._count.books, 0);
-  const topCategory = [...categories].sort((a, b) => b._count.books - a._count.books)[0];
+  async function move(c: Category, by: number) {
+    if (!cats) return;
+    const shown = cats.filter((x) => x._count.books > 0);
+    const i = shown.findIndex((x) => x.id === c.id);
+    const j = i + by;
+    if (j < 0 || j >= shown.length) return;
+    [shown[i], shown[j]] = [shown[j], shown[i]];
+    const order = [...shown, ...cats.filter((x) => x._count.books === 0)];
+    setCats(order);
+    try { await api("/api/admin/categories/reorder", { method: "POST", json: { ids: order.map((x) => x.id) } }); }
+    catch (e) { toast((e as Error).message, "error"); load(); }
+  }
 
-  const filtered = categories.filter((c) => {
-    if (search && !c.name.toLowerCase().includes(search.toLowerCase())) return false;
-    return true;
-  });
+  if (!cats) return <Spinner />;
+  const shown = cats.filter((c) => c._count.books > 0);
+  const empty = cats.filter((c) => c._count.books === 0);
+
+  const row = (c: Category, i: number, canMove: boolean) => {
+    const on = draft?.id === c.id;
+    return (
+      <li key={c.id} className={`flex items-center gap-2 pr-3 border-b border-[#efedf6] ${on ? "bg-tint" : "bg-white hover:bg-page"}`}>
+        {canMove ? (
+          <span className="flex flex-col pl-2">
+            <button type="button" aria-label={`Move ${c.name} up`} disabled={i === 0} onClick={() => move(c, -1)} className="h-5 w-7 grid place-items-center text-ink-muted hover:text-ink disabled:opacity-25"><Icon name="keyboard_arrow_up" className="!text-[18px]" /></button>
+            <button type="button" aria-label={`Move ${c.name} down`} disabled={i === shown.length - 1} onClick={() => move(c, 1)} className="h-5 w-7 grid place-items-center text-ink-muted hover:text-ink disabled:opacity-25"><Icon name="keyboard_arrow_down" className="!text-[18px]" /></button>
+          </span>
+        ) : <span className="w-9" />}
+        <button type="button" onClick={() => select(c)} aria-current={on ? "true" : undefined} className="flex-1 min-w-0 flex items-center gap-3 py-2.5 text-left">
+          <span className={`w-[34px] h-[34px] rounded-[10px] grid place-items-center shrink-0 ${c._count.books ? "bg-tint text-primary" : "bg-tint-2 text-[#6e6a88]"}`}><Icon name={c.icon || "category"} className="!text-[19px]" /></span>
+          <span className="flex-1 min-w-0">
+            <span className={`block text-[14.5px] font-semibold truncate ${c._count.books ? "" : "text-ink-muted"}`}>{c.name}</span>
+            {c._count.books > 0 && <span className="block text-[12.5px] text-ink-muted">/books?category={c.slug}</span>}
+          </span>
+          <span className={`text-sm font-semibold w-10 text-right ${c._count.books ? "" : "text-[#6e6a88]"}`}>{c._count.books}</span>
+        </button>
+      </li>
+    );
+  };
 
   return (
-    <div>
-      {toast && (
-        <div className={`fixed top-4 right-4 z-[100] px-4 py-3 rounded-xl shadow-lg text-sm font-medium ${toast.type === "success" ? "bg-green-600 text-white" : "bg-red-600 text-white"}`}>
-          {toast.message}
-        </div>
-      )}
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title="Categories"
+        description="Customers browse the shop by these topics. Each book belongs to one. A category with no books is hidden from the shop."
+        actions={<button type="button" className={btnPrimary} onClick={startNew}><Icon name="add" />New category</button>}
+      />
 
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-unit-md mb-unit-lg">
-        <div>
-          <h2 className="font-headline-lg text-headline-lg text-on-surface">Categories Management</h2>
-          <p className="font-body-md text-body-md text-on-surface-variant">Organize your library collections and store sections.</p>
-        </div>
-        <button onClick={openCreate} className="bg-[#E03636] hover:bg-[#c02e2e] text-white px-unit-lg py-unit-sm rounded-xl font-label-md text-label-md flex items-center gap-2 shadow-lg transition-all active:scale-95">
-          <span className="material-symbols-outlined">add</span>
-          Add New Category
-        </button>
-      </div>
+      <div className="flex flex-wrap gap-5 items-start">
+        <section aria-label="All categories" className={`${card} flex-[999_1_480px] min-w-0 overflow-hidden`}>
+          <div className="flex justify-between px-5 py-3.5 border-b border-line text-[12.5px] font-semibold text-ink-muted"><span>Shown on the shop · use the arrows to reorder</span><span>Books</span></div>
+          <ul>{shown.map((c, i) => row(c, i, true))}</ul>
+          {empty.length > 0 && <>
+            <div className="px-5 py-3.5 border-b border-line bg-page text-[12.5px] font-semibold text-ink-muted">Hidden — no books yet ({empty.length})</div>
+            <ul>{empty.map((c, i) => row(c, i, false))}</ul>
+          </>}
+        </section>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-gutter mb-unit-lg">
-        {[
-          { label: "Total Categories", value: active, icon: "list_alt", color: "bg-primary/5 text-primary" },
-          { label: "Active", value: active, icon: "check_circle", color: "bg-green-50 text-green-600" },
-          { label: "Books Assigned", value: totalBooks, icon: "menu_book", color: "bg-blue-50 text-blue-600" },
-          { label: `Top: ${topCategory?.name || "—"}`, value: topCategory?._count.books || 0, icon: "trending_up", color: "bg-orange-50 text-orange-600" },
-        ].map((s) => (
-          <div key={s.label} className="bg-surface-container-lowest p-unit-md border border-outline-variant rounded-xl">
-            <div className="flex justify-between items-start">
-              <span className="font-label-md text-label-md text-outline uppercase tracking-wider">{s.label}</span>
-              <div className={`p-2 rounded-lg ${s.color}`}><span className="material-symbols-outlined text-sm">{s.icon}</span></div>
+        {draft && (
+          <aside aria-labelledby="edit" className={`${card} flex-[1_1_320px] min-w-0 p-5 sm:p-[22px] flex flex-col gap-4 lg:sticky lg:top-6`}>
+            <div>
+              <h2 id="edit" className="text-[17px] font-bold">{draft.id ? `Edit ${draft.name || "category"}` : "New category"}</h2>
+              <p className="mt-1 text-[12.5px] text-ink-muted">{!draft.id ? "It stays hidden until you put a book in it." : draft.books ? `${draft.books} ${draft.books === 1 ? "book is" : "books are"} in this category.` : "No books yet, so it's hidden from the shop."}</p>
             </div>
-            <p className="font-headline-md text-headline-md font-bold mt-2">{s.value}</p>
-          </div>
-        ))}
+            <Field label="Name"><input className={input} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value, ...(!slugTouched && { slug: slugify(e.target.value) }) })} placeholder="e.g. Revival" /></Field>
+            <Field label="Web address" help={draft.id ? "Changing it breaks old links to this topic." : "Filled in from the name."}>
+              <span className="flex items-center border border-[#d9d5ea] rounded-[10px] overflow-hidden focus-within:border-primary">
+                <span className="px-2.5 h-10 flex items-center text-[13px] text-ink-muted bg-page border-r border-[#d9d5ea]">category=</span>
+                <input value={draft.slug} onChange={(e) => { setSlugTouched(true); setDraft({ ...draft, slug: slugify(e.target.value) }); }} className="flex-1 min-w-0 h-10 px-2.5 text-sm outline-none" aria-label="Web address" />
+              </span>
+            </Field>
+            <Field label="Short description" optional><textarea rows={3} className={textarea} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="One line shown on the topic page" /></Field>
+            <div className="flex flex-col gap-1.5 text-[13.5px] font-semibold">Icon
+              <div role="radiogroup" aria-label="Icon" className="grid grid-cols-5 sm:grid-cols-6 lg:grid-cols-5 gap-2">
+                {ICONS.map((name) => (
+                  <button key={name} type="button" role="radio" aria-checked={draft.icon === name} aria-label={name.replace(/_/g, " ")} onClick={() => setDraft({ ...draft, icon: name })}
+                    className={`h-[42px] rounded-[10px] grid place-items-center ${draft.icon === name ? "bg-tint text-primary border-[1.5px] border-primary" : "bg-white text-ink-muted border border-line hover:bg-tint-2"}`}>
+                    <Icon name={name} />
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2.5 border-t border-[#efedf6] pt-4">
+              <button type="button" className={`${btnPrimary} flex-1`} disabled={saving} onClick={save}>{saving ? "Saving…" : draft.id ? "Save" : "Add category"}</button>
+              {draft.id && !confirmDelete && <button type="button" className={`${btnSecondary} !text-secondary`} onClick={() => setConfirmDelete(true)}>Delete</button>}
+            </div>
+            {confirmDelete && (
+              <div className="flex flex-wrap items-center gap-2.5 text-sm">
+                {draft.books ? <span className="text-ink-muted">Move its {draft.books} {draft.books === 1 ? "book" : "books"} to another category first.</span> : <>
+                  <span>Delete for good?</span>
+                  <button type="button" className={`${btnSecondary} !h-9 !text-secondary`} onClick={remove}>Yes, delete</button>
+                </>}
+                <button type="button" className="font-semibold text-primary" onClick={() => setConfirmDelete(false)}>Cancel</button>
+              </div>
+            )}
+          </aside>
+        )}
       </div>
-
-      <div className="bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden">
-        <div className="p-unit-md border-b border-outline-variant flex flex-wrap items-center gap-unit-md">
-          <div className="relative flex-1 min-w-[200px]">
-            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-sm">search</span>
-            <input value={search} onChange={(e) => setSearch(e.target.value)} className="w-full h-9 pl-9 pr-3 bg-surface-container-low border border-outline-variant rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary" placeholder="Search categories..." />
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead className="bg-surface-container-low text-outline font-label-sm text-label-sm uppercase tracking-wider">
-              <tr>
-                <th className="px-6 py-4">Icon / Category</th>
-                <th className="px-6 py-4">Description</th>
-                <th className="px-6 py-4">Books</th>
-                <th className="px-6 py-4">Status</th>
-                <th className="px-6 py-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-outline-variant">
-              {loading ? (
-                <tr><td colSpan={5} className="px-6 py-8 text-center text-on-surface-variant">Loading...</td></tr>
-              ) : filtered.length === 0 ? (
-                <tr><td colSpan={5} className="px-6 py-8 text-center text-on-surface-variant">No categories found</td></tr>
-              ) : filtered.map((cat) => (
-                <tr key={cat.id} className="hover:bg-surface-container-low/50 transition-colors">
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-primary-container/10 rounded-lg flex items-center justify-center text-primary overflow-hidden">
-                        {cat.imageUrl ? (
-                          <img src={cat.imageUrl} alt="" className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
-                        ) : (
-                          <span className="material-symbols-outlined">{CATEGORY_ICONS[cat.name] || "category"}</span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="font-label-md text-label-md text-on-surface">{cat.name}</p>
-                        <p className="text-xs text-on-surface-variant">{cat.slug}</p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 text-sm text-on-surface-variant max-w-xs">{cat.description || "No description"}</td>
-                  <td className="px-6 py-4 text-sm font-medium">{cat._count.books}</td>
-                  <td className="px-6 py-4">
-                    <span className="px-2 py-0.5 rounded text-xs font-bold bg-green-100 text-green-700">Active</span>
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    <div className="flex items-center justify-end gap-1">
-                      <button onClick={() => openEdit(cat)} className="p-1.5 hover:bg-surface-container-high rounded text-on-surface-variant" title="Edit"><span className="material-symbols-outlined text-sm">edit</span></button>
-                      <button onClick={() => handleDelete(cat.id)} className="p-1.5 hover:bg-red-50 rounded text-secondary" title="Delete"><span className="material-symbols-outlined text-sm">delete</span></button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {showForm && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-unit-md" onClick={() => setShowForm(false)}>
-          <div className="bg-surface rounded-xl max-w-md w-full p-unit-lg shadow-lg" onClick={(e) => e.stopPropagation()}>
-            <h2 className="font-headline-md text-headline-md font-bold text-on-surface mb-unit-md">{editing ? "Edit Category" : "Add New Category"}</h2>
-            <form onSubmit={handleSubmit} className="space-y-unit-md">
-              <div>
-                <label className="font-label-md text-label-md text-on-surface-variant block mb-unit-xs">Name *</label>
-                <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value, slug: e.target.value.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "") })} className="w-full h-10 px-unit-sm bg-surface-container-low border border-outline-variant rounded-lg text-sm" required />
-              </div>
-              <div>
-                <label className="font-label-md text-label-md text-on-surface-variant block mb-unit-xs">Slug</label>
-                <input value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} className="w-full h-10 px-unit-sm bg-surface-container-low border border-outline-variant rounded-lg text-sm font-mono text-xs" />
-              </div>
-              <div>
-                <label className="font-label-md text-label-md text-on-surface-variant block mb-unit-xs">Description</label>
-                <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full h-20 px-unit-sm py-unit-xs bg-surface-container-low border border-outline-variant rounded-lg text-sm resize-none" />
-              </div>
-              <div>
-                <ImageUpload currentUrl={form.imageUrl} onUpload={(url) => setForm({ ...form, imageUrl: url })} label="Category Image" />
-              </div>
-              <div className="flex items-center gap-unit-md pt-unit-sm">
-                <button type="submit" className="bg-primary text-white px-unit-md py-unit-sm rounded-lg font-label-md text-label-md hover:bg-primary-fixed-dim transition-all">{editing ? "Update" : "Create"}</button>
-                <button type="button" onClick={() => setShowForm(false)} className="px-unit-md py-unit-sm border border-outline-variant rounded-lg text-sm text-on-surface hover:bg-surface-container transition-colors">Cancel</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

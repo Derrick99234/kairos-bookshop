@@ -1,36 +1,28 @@
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/lib/auth";
+import { requireAdmin } from "@/lib/admin-auth";
 import { categorySchema } from "@/lib/validations";
-import { ok, err } from "@/lib/utils";
+import { ok, err, slugify } from "@/lib/utils";
 
-async function checkAdmin() {
-  const session = await auth();
-  if (!session?.user?.id || (session.user as { role: string }).role !== "ADMIN") {
-    return false;
-  }
-  return true;
-}
-
+/** Categories in shop order, with how many books each has. */
 export async function GET() {
-  if (!(await checkAdmin())) return err("Forbidden", 403);
-
+  if (!(await requireAdmin())) return err("Forbidden", 403);
   const categories = await prisma.category.findMany({
-    orderBy: { name: "asc" },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     include: { _count: { select: { books: true } } },
   });
-
   return ok(categories);
 }
 
 export async function POST(req: Request) {
-  if (!(await checkAdmin())) return err("Forbidden", 403);
-
+  if (!(await requireAdmin())) return err("Forbidden", 403);
   try {
     const body = await req.json();
-    const parsed = categorySchema.safeParse(body);
+    const parsed = categorySchema.safeParse({ ...body, slug: body.slug || slugify(body.name || "") });
     if (!parsed.success) return err(parsed.error.issues[0].message);
-
-    const category = await prisma.category.create({ data: parsed.data });
+    const clash = await prisma.category.findFirst({ where: { OR: [{ name: parsed.data.name }, { slug: parsed.data.slug }] } });
+    if (clash) return err("A category with that name or web address already exists.");
+    const last = await prisma.category.aggregate({ _max: { sortOrder: true } });
+    const category = await prisma.category.create({ data: { ...parsed.data, sortOrder: (last._max.sortOrder ?? 0) + 1 } });
     return ok(category, 201);
   } catch {
     return err("Something went wrong", 500);

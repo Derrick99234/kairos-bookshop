@@ -1,168 +1,111 @@
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/lib/auth";
-import { bookWithVariantsSchema, bookSchema } from "@/lib/validations";
-import { ok, err } from "@/lib/utils";
-import { NextRequest } from "next/server";
+import { requireAdmin } from "@/lib/admin-auth";
+import { bookSchema } from "@/lib/validations";
 import { parseAudioLinks } from "@/lib/audiobook";
+import { enforceMaxFeatured, parseVariants, publishProblem, saveVariants, uniqueBookSlug } from "@/lib/admin-books";
+import { ok, err } from "@/lib/utils";
+import type { Prisma } from "@prisma/client";
+import { NextRequest } from "next/server";
 
-async function checkAdmin() {
-  const session = await auth();
-  if (!session?.user?.id || (session.user as { role: string }).role !== "ADMIN") {
-    return false;
-  }
-  return true;
-}
+const MISSING_PDF: Prisma.BookWhereInput = { variants: { some: { format: "SOFTCOPY", downloadUrl: "" } } };
 
-const MAX_FEATURED = 4;
+const TAB_WHERE: Record<string, Prisma.BookWhereInput> = {
+  all: {},
+  attention: { published: true, ...MISSING_PDF },
+  live: { published: true },
+  hidden: { published: false },
+};
 
-async function enforceMaxFeatured(excludeBookId?: string) {
-  const featured = await prisma.book.findMany({
-    where: {
-      featured: true,
-      ...(excludeBookId ? { id: { not: excludeBookId } } : {}),
-    },
-    orderBy: { featuredAt: "asc" },
-    select: { id: true, featuredAt: true },
-  });
-
-  if (featured.length > MAX_FEATURED) {
-    const toRemove = featured.slice(0, featured.length - MAX_FEATURED);
-    await prisma.book.updateMany({
-      where: { id: { in: toRemove.map((b) => b.id) } },
-      data: { featured: false, featuredAt: null },
-    });
-  }
-}
-
+/**
+ * Books for the admin list.
+ * ?tab=all|attention|live|hidden &search= &category= &format=soft|printed|audio &sort=newest|best|title &page=
+ */
 export async function GET(req: NextRequest) {
-  if (!(await checkAdmin())) return err("Forbidden", 403);
+  if (!(await requireAdmin())) return err("Forbidden", 403);
 
-  const { searchParams } = new URL(req.url);
-  const page = parseInt(searchParams.get("page") || "1");
-  const limit = parseInt(searchParams.get("limit") || "20");
-  const search = searchParams.get("search") || "";
-  const category = searchParams.get("category") || "";
-  const status = searchParams.get("status") || "";
+  const sp = new URL(req.url).searchParams;
+  const tab = TAB_WHERE[sp.get("tab") || "all"] ? sp.get("tab") || "all" : "all";
+  const page = Math.max(1, parseInt(sp.get("page") || "1"));
+  const limit = Math.min(100, parseInt(sp.get("limit") || "20"));
+  const search = (sp.get("search") || "").trim();
+  const category = sp.get("category") || "";
+  const format = sp.get("format") || "";
+  const sort = sp.get("sort") || "newest";
 
-  const where: Record<string, unknown> = {};
-    if (search) {
-      where.OR = [
-        { title: { contains: search, mode: "insensitive" } },
-        { author: { contains: search, mode: "insensitive" } },
-      ];
-    }
-  if (category) where.categoryId = category;
+  const and: Prisma.BookWhereInput[] = [TAB_WHERE[tab]];
+  if (search) and.push({ OR: [{ title: { contains: search, mode: "insensitive" } }, { author: { contains: search, mode: "insensitive" } }] });
+  if (category) and.push({ categoryId: category });
+  if (format === "soft") and.push({ variants: { some: { format: "SOFTCOPY" } } });
+  if (format === "printed") and.push({ variants: { some: { format: "HARDCOPY" } } });
+  if (format === "audio") and.push({ audioLinks: { some: {} } });
+  const where: Prisma.BookWhereInput = { AND: and };
 
-  const [books, total, allBooksCount, outOfStock, lowStock, totalValue] = await Promise.all([
+  const orderBy: Prisma.BookOrderByWithRelationInput =
+    sort === "best" ? { orderItems: { _count: "desc" } } : sort === "title" ? { title: "asc" } : { createdAt: "desc" };
+
+  const [books, total, all, attention, live, hidden] = await Promise.all([
     prisma.book.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * limit,
-      take: limit,
-      include: {
-        category: true,
-        variants: true,
-        audioLinks: { orderBy: { sortOrder: "asc" } },
-        _count: { select: { reviews: true, orderItems: true } },
+      where, orderBy, skip: (page - 1) * limit, take: limit,
+      select: {
+        id: true, title: true, slug: true, imageUrl: true, published: true, featured: true, createdAt: true,
+        category: { select: { id: true, name: true } },
+        variants: { select: { format: true, price: true, comparePrice: true, stock: true, downloadUrl: true } },
+        _count: { select: { audioLinks: true, orderItems: true } },
       },
     }),
     prisma.book.count({ where }),
     prisma.book.count(),
-    prisma.book.count({ where: { variants: { none: { stock: { gt: 0 } } } } }),
-    prisma.book.count({ where: { variants: { some: { stock: { gt: 0, lte: 5 } } } } }),
-    prisma.bookVariant.aggregate({ _sum: { price: true } }),
+    prisma.book.count({ where: TAB_WHERE.attention }),
+    prisma.book.count({ where: TAB_WHERE.live }),
+    prisma.book.count({ where: TAB_WHERE.hidden }),
   ]);
 
-  let filtered = books;
-  if (status === "active") {
-    filtered = books.filter((b) => b.variants.some((v) => v.stock > 5));
-  } else if (status === "low") {
-    filtered = books.filter((b) => b.variants.some((v) => v.stock > 0 && v.stock <= 5));
-  } else if (status === "out") {
-    filtered = books.filter((b) => b.variants.every((v) => v.stock === 0));
-  }
-
   return ok({
-    books: filtered,
+    // Never send PDF links to the list; just whether one exists.
+    books: books.map((b) => ({ ...b, variants: b.variants.map(({ downloadUrl, ...v }) => ({ ...v, hasFile: !!downloadUrl })) })),
     total,
     page,
-    pages: Math.ceil(total / limit),
-    stats: {
-      totalSku: allBooksCount,
-      outOfStock,
-      lowStock,
-      totalValue: totalValue._sum.price || 0,
-    },
+    pages: Math.max(1, Math.ceil(total / limit)),
+    counts: { all, attention, live, hidden },
   });
 }
 
 export async function POST(req: Request) {
-  if (!(await checkAdmin())) return err("Forbidden", 403);
+  if (!(await requireAdmin())) return err("Forbidden", 403);
 
   try {
-    const body = await req.json();
-    const { variants, audioLinks, ...bookData } = body;
+    const { variants: rawVariants, audioLinks, ...bookData } = await req.json();
+    const parsed = bookSchema.safeParse(bookData);
+    if (!parsed.success) return err(parsed.error.issues[0].message);
+    const v = parseVariants(rawVariants);
+    if ("error" in v) return err(v.error);
     const audio = parseAudioLinks(audioLinks);
     if ("error" in audio) return err(audio.error);
-    const parsedBook = bookSchema.safeParse(bookData);
-    if (!parsedBook.success) return err(parsedBook.error.issues[0].message);
 
-    if (!variants || !Array.isArray(variants) || variants.length === 0) {
-      return err("At least one variant is required");
-    }
+    const published = parsed.data.published ?? false;
+    const problem = publishProblem(v.variants);
+    if (published && problem) return err(problem);
 
-    let slug = parsedBook.data.slug;
-    if (!slug) {
-      slug = parsedBook.data.title
-        .toLowerCase()
-        .replace(/\s+/g, "-")
-        .replace(/[^a-z0-9-]/g, "")
-        .replace(/-+/g, "-")
-        .replace(/^-|-$/g, "");
-      let counter = 0;
-      const baseSlug = slug;
-      while (await prisma.book.findUnique({ where: { slug } })) {
-        counter++;
-        slug = `${baseSlug}-${counter}`;
-      }
-    } else {
-      const existing = await prisma.book.findUnique({ where: { slug } });
-      if (existing) return err("A book with this slug already exists");
-    }
-
-    const isFeatured = parsedBook.data.featured ?? false;
+    const featured = parsed.data.featured ?? false;
     const book = await prisma.book.create({
       data: {
-        title: parsedBook.data.title,
-        author: parsedBook.data.author,
-        description: parsedBook.data.description ?? "",
-        isbn: parsedBook.data.isbn ?? "",
-        pages: parsedBook.data.pages ?? 0,
-        categoryId: parsedBook.data.categoryId,
-        imageUrl: parsedBook.data.imageUrl ?? "",
-        images: parsedBook.data.images ?? "[]",
-        featured: isFeatured,
-        featuredAt: isFeatured ? new Date() : null,
-        published: parsedBook.data.published ?? true,
-        slug,
-        variants: {
-          create: variants.map((v: { format: string; price: number; comparePrice?: number; priceUsd?: number; comparePriceUsd?: number; stock?: number; sku?: string; downloadUrl?: string }) => ({
-            format: v.format,
-            price: v.price,
-            comparePrice: v.comparePrice || 0,
-            priceUsd: v.priceUsd || 0,
-            comparePriceUsd: v.comparePriceUsd || 0,
-            stock: v.stock || 0,
-            sku: v.sku || "",
-            downloadUrl: v.downloadUrl || "",
-          })),
-        },
+        title: parsed.data.title,
+        author: parsed.data.author,
+        description: parsed.data.description ?? "",
+        isbn: parsed.data.isbn ?? "",
+        pages: parsed.data.pages ?? 0,
+        categoryId: parsed.data.categoryId,
+        imageUrl: parsed.data.imageUrl ?? "",
+        images: parsed.data.images ?? "[]",
+        featured,
+        featuredAt: featured ? new Date() : null,
+        published,
+        slug: parsed.data.slug || (await uniqueBookSlug(parsed.data.title)),
         audioLinks: { create: audio.links },
       },
-      include: { variants: true, audioLinks: { orderBy: { sortOrder: "asc" } } },
     });
-
-    if (isFeatured) await enforceMaxFeatured();
+    await saveVariants(book.id, v.variants);
+    if (featured) await enforceMaxFeatured();
 
     return ok(book, 201);
   } catch (e) {

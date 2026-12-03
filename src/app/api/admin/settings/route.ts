@@ -1,85 +1,87 @@
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/lib/auth";
+import { requireAdmin } from "@/lib/admin-auth";
+import { getPublicStoreSettings } from "@/lib/settings";
 import { ok, err } from "@/lib/utils";
+import bcrypt from "bcryptjs";
 
-const SETTING_KEYS = ["paystackPublicKey", "paystackSecretKey", "smtpHost", "smtpPort", "smtpUser", "smtpPass", "smtpFrom", "gaTrackingId", "fbPixelId", "usdRate"];
+const PLAIN_KEYS = ["paystackPublicKey", "smtpHost", "smtpPort", "smtpUser", "smtpFrom", "gaTrackingId", "fbPixelId"] as const;
+/** Never sent back to the browser. An empty value on save means "keep what's stored". */
+const SECRET_KEYS = ["paystackSecretKey", "smtpPass"] as const;
+const PRICING_KEYS = ["usdRate", "deliveryFee", "freeDeliveryFrom"] as const;
+
+/** The password the old seed script gave the first admin account. */
+const STARTER_PASSWORD = "admin123";
 
 export async function GET() {
-  const session = await auth();
-  if (session?.user?.role !== "ADMIN") return err("Unauthorized", 401);
+  const session = await requireAdmin();
+  if (!session) return err("Forbidden", 403);
 
-  const admin = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { name: true, email: true, phone: true, image: true },
-  });
-
-  const settings = await prisma.storeSetting.findMany({
-    where: { key: { in: SETTING_KEYS } },
-  });
-  const settingsMap: Record<string, string> = {};
-  settings.forEach((s) => { settingsMap[s.key] = s.value; });
+  const [admin, rows, pricing] = await Promise.all([
+    prisma.user.findUnique({ where: { id: session.user.id }, select: { name: true, email: true, phone: true, image: true, password: true } }),
+    prisma.storeSetting.findMany({ where: { key: { in: [...PLAIN_KEYS, ...SECRET_KEYS] } } }),
+    getPublicStoreSettings(),
+  ]);
+  const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  const secret = map.paystackSecretKey || process.env.PAYSTACK_SECRET_KEY || "";
 
   return ok({
-    profile: { name: admin?.name || "", email: admin?.email || "", phone: admin?.phone || "", image: admin?.image || "" },
+    profile: { name: admin?.name ?? "", email: admin?.email ?? "", phone: admin?.phone ?? "", image: admin?.image ?? "" },
+    usingStarterPassword: admin?.password ? await bcrypt.compare(STARTER_PASSWORD, admin.password) : false,
     integrations: {
-      paystackPublicKey: settingsMap.paystackPublicKey || "",
-      paystackSecretKey: settingsMap.paystackSecretKey || "",
-      smtpHost: settingsMap.smtpHost || "",
-      smtpPort: settingsMap.smtpPort || "",
-      smtpUser: settingsMap.smtpUser || "",
-      smtpPass: settingsMap.smtpPass || "",
-      smtpFrom: settingsMap.smtpFrom || "",
-      gaTrackingId: settingsMap.gaTrackingId || "",
-      fbPixelId: settingsMap.fbPixelId || "",
+      ...Object.fromEntries(PLAIN_KEYS.map((k) => [k, map[k] ?? ""])),
+      paystackSecretKeySet: !!secret,
+      paystackMode: secret.startsWith("sk_live") ? "live" : secret.startsWith("sk_test") ? "test" : "",
+      smtpPassSet: !!(map.smtpPass || process.env.SMTP_PASS),
     },
-    pricing: {
-      usdRate: settingsMap.usdRate || "1500",
-    },
+    pricing,
   });
 }
 
 export async function PATCH(req: Request) {
-  const session = await auth();
-  if (session?.user?.role !== "ADMIN") return err("Unauthorized", 401);
+  const session = await requireAdmin();
+  if (!session) return err("Forbidden", 403);
 
   try {
     const body = await req.json();
 
     if (body.profile) {
+      const email = body.profile.email !== undefined ? String(body.profile.email).trim().toLowerCase() : undefined;
+      if (email !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err("Enter a valid email address.");
+      if (email) {
+        const taken = await prisma.user.findFirst({ where: { email, id: { not: session.user.id } }, select: { id: true } });
+        if (taken) return err("Another account already uses that email.");
+      }
       await prisma.user.update({
         where: { id: session.user.id },
         data: {
-          ...(body.profile.name !== undefined && { name: body.profile.name }),
-          ...(body.profile.email !== undefined && { email: body.profile.email }),
-          ...(body.profile.phone !== undefined && { phone: body.profile.phone }),
-          ...(body.profile.image !== undefined && { image: body.profile.image }),
+          ...(body.profile.name !== undefined && { name: String(body.profile.name).trim() }),
+          ...(email !== undefined && { email }),
+          ...(body.profile.phone !== undefined && { phone: String(body.profile.phone) }),
+          ...(body.profile.image !== undefined && { image: String(body.profile.image) }),
         },
       });
     }
 
+    const writes: { key: string; value: string }[] = [];
     if (body.integrations) {
-      const upserts = Object.entries(body.integrations).map(([key, value]) =>
-        prisma.storeSetting.upsert({
-          where: { key },
-          update: { value: String(value) },
-          create: { key, value: String(value) },
-        })
-      );
-      await Promise.all(upserts);
+      for (const k of PLAIN_KEYS) if (body.integrations[k] !== undefined) writes.push({ key: k, value: String(body.integrations[k]).trim() });
+      for (const k of SECRET_KEYS) {
+        const v = body.integrations[k];
+        if (typeof v === "string" && v.trim()) writes.push({ key: k, value: v.trim() });
+      }
     }
-
     if (body.pricing) {
-      const upserts = Object.entries(body.pricing).map(([key, value]) =>
-        prisma.storeSetting.upsert({
-          where: { key },
-          update: { value: String(value) },
-          create: { key, value: String(value) },
-        })
-      );
-      await Promise.all(upserts);
+      for (const k of PRICING_KEYS) {
+        if (body.pricing[k] === undefined) continue;
+        const n = Number(String(body.pricing[k]).replace(/,/g, ""));
+        if (!Number.isFinite(n) || n < 0) return err("Prices must be numbers of 0 or more.");
+        if (k === "usdRate" && n <= 0) return err("The exchange rate must be more than 0.");
+        writes.push({ key: k, value: String(n) });
+      }
     }
+    await Promise.all(writes.map((w) => prisma.storeSetting.upsert({ where: { key: w.key }, update: { value: w.value }, create: w })));
 
-    return ok({ message: "Settings saved" });
+    return ok({ message: "Saved" });
   } catch {
     return err("Something went wrong", 500);
   }

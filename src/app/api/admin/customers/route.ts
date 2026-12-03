@@ -1,121 +1,76 @@
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/lib/auth";
+import { requireAdmin } from "@/lib/admin-auth";
+import { SALE_WHERE } from "@/lib/admin-orders";
 import { signupSchema } from "@/lib/validations";
 import { ok, err } from "@/lib/utils";
-import { NextRequest } from "next/server";
+import type { Prisma } from "@prisma/client";
+import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 
+const csvCell = (v: unknown) => {
+  const s = String(v ?? "");
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+/**
+ * Customers with their paid orders and spend.
+ * ?show=all|repeat|new|none &q= &page= &export=csv
+ */
 export async function GET(req: NextRequest) {
-  const session = await auth();
-  if (session?.user?.role !== "ADMIN") return err("Unauthorized", 401);
+  if (!(await requireAdmin())) return err("Forbidden", 403);
 
-  const { searchParams } = new URL(req.url);
-  const page = parseInt(searchParams.get("page") || "1");
-  const limit = parseInt(searchParams.get("limit") || "10");
-  const q = searchParams.get("q") || "";
-  const status = searchParams.get("status") || "";
-  const spending = searchParams.get("spending") || "";
-  const lastOrder = searchParams.get("lastOrder") || "";
-
-  const where: Record<string, unknown> = { role: "CUSTOMER" };
-
-  if (q) {
-    where.OR = [
-      { name: { contains: q, mode: "insensitive" } },
-      { email: { contains: q, mode: "insensitive" } },
-    ];
-  }
-
+  const sp = new URL(req.url).searchParams;
+  const show = sp.get("show") || "all";
+  const q = (sp.get("q") || "").trim();
+  const page = Math.max(1, parseInt(sp.get("page") || "1"));
+  const limit = Math.min(100, parseInt(sp.get("limit") || "20"));
   const now = new Date();
-  let orderDateFilter: Date | null = null;
-  if (lastOrder === "30") orderDateFilter = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-  else if (lastOrder === "90") orderDateFilter = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
-  else if (lastOrder === "365") orderDateFilter = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
 
-  const [customers, total, allOrders] = await Promise.all([
-    prisma.user.findMany({
-      where,
-      include: {
-        _count: { select: { orders: true } },
-        orders: { select: { total: true, createdAt: true } },
-      },
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * limit,
-      take: limit,
-    }),
+  const buyers = await prisma.order.groupBy({ by: ["userId"], where: SALE_WHERE, _count: { _all: true }, _sum: { total: true }, _max: { createdAt: true } });
+  const byUser = new Map(buyers.map((b) => [b.userId, b]));
+  const repeatIds = buyers.filter((b) => b._count._all >= 2).map((b) => b.userId);
+
+  const and: Prisma.UserWhereInput[] = [{ role: "CUSTOMER" }];
+  if (q) and.push({ OR: [{ name: { contains: q, mode: "insensitive" } }, { email: { contains: q, mode: "insensitive" } }, { phone: { contains: q } }] });
+  if (show === "repeat") and.push({ id: { in: repeatIds } });
+  if (show === "new") and.push({ createdAt: { gte: monthStart } });
+  if (show === "none") and.push({ orders: { none: {} } });
+  const where: Prisma.UserWhereInput = { AND: and };
+
+  const row = (u: { id: string; name: string; email: string; phone: string; createdAt: Date }) => {
+    const b = byUser.get(u.id);
+    return { ...u, orders: b?._count._all ?? 0, spent: b?._sum.total ?? 0, lastOrderAt: b?._max.createdAt ?? null };
+  };
+  const select = { id: true, name: true, email: true, phone: true, createdAt: true } as const;
+
+  if (sp.get("export") === "csv") {
+    const users = (await prisma.user.findMany({ where, select, orderBy: { createdAt: "desc" }, take: 10000 })).map(row);
+    const lines = users.map((u) => [u.name, u.email, u.phone, u.createdAt.toISOString().slice(0, 10), u.orders, u.spent, u.lastOrderAt?.toISOString().slice(0, 10) ?? ""].map(csvCell).join(","));
+    return new NextResponse(["Name,Email,Phone,Joined,Paid orders,Spent (NGN),Last order", ...lines].join("\n"), {
+      headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="customers-${now.toISOString().slice(0, 10)}.csv"` },
+    });
+  }
+
+  const [users, total, totalCustomers, newThisMonth] = await Promise.all([
+    prisma.user.findMany({ where, select, orderBy: { createdAt: "desc" }, skip: (page - 1) * limit, take: limit }),
+    prisma.user.count({ where }),
     prisma.user.count({ where: { role: "CUSTOMER" } }),
-    prisma.order.findMany({ select: { userId: true, total: true } }),
+    prisma.user.count({ where: { role: "CUSTOMER", createdAt: { gte: monthStart } } }),
   ]);
-
-  let filtered = customers;
-
-  if (orderDateFilter) {
-    filtered = filtered.filter((c) =>
-      c.orders.some((o) => new Date(o.createdAt) >= orderDateFilter!)
-    );
-  }
-
-  if (status === "active") {
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    filtered = filtered.filter((c) =>
-      c.orders.some((o) => new Date(o.createdAt) >= thirtyDaysAgo)
-    );
-  } else if (status === "inactive") {
-    const ninetyDaysAgo = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
-    filtered = filtered.filter((c) =>
-      c.orders.length === 0 || c.orders.every((o) => new Date(o.createdAt) < ninetyDaysAgo)
-    );
-  }
-
-  if (spending === "high") {
-    filtered = filtered.filter((c) => c.orders.reduce((s, o) => s + o.total, 0) > 100);
-  } else if (spending === "medium") {
-    filtered = filtered.filter((c) => {
-      const t = c.orders.reduce((s, o) => s + o.total, 0);
-      return t >= 20 && t <= 100;
-    });
-  } else if (spending === "low") {
-    filtered = filtered.filter((c) => {
-      const t = c.orders.reduce((s, o) => s + o.total, 0);
-      return t > 0 && t < 20;
-    });
-  }
-
-  const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-  const activeThisMonth = await prisma.order.groupBy({
-    by: ["userId"],
-    where: { createdAt: { gte: firstOfMonth } },
-    _count: true,
-  });
-
-  const customersWithOrders = allOrders.length;
-  const repeatCustomers = new Set(
-    allOrders
-      .map((o) => o.userId)
-      .filter((id, i, arr) => arr.indexOf(id) !== arr.lastIndexOf(id))
-  );
+  const totalSpent = buyers.reduce((s, b) => s + (b._sum.total ?? 0), 0);
 
   return ok({
-    customers: filtered,
+    customers: users.map(row),
     total,
     page,
-    pages: Math.ceil(total / limit),
-    stats: {
-      totalCustomers: total,
-      activeThisMonth: activeThisMonth.length,
-      avgLifetimeValue: customersWithOrders > 0
-        ? allOrders.reduce((s, o) => s + o.total, 0) / customersWithOrders
-        : 0,
-      retentionRate: customersWithOrders > 0
-        ? Math.round((repeatCustomers.size / customersWithOrders) * 100)
-        : 0,
-    },
+    pages: Math.max(1, Math.ceil(total / limit)),
+    stats: { totalCustomers, newThisMonth, repeat: repeatIds.length, avgSpend: buyers.length ? Math.round(totalSpent / buyers.length) : 0 },
   });
 }
 
 export async function POST(req: Request) {
-  const session = await auth();
-  if (session?.user?.role !== "ADMIN") return err("Unauthorized", 401);
+  if (!(await requireAdmin())) return err("Forbidden", 403);
 
   try {
     const body = await req.json();

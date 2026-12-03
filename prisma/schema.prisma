@@ -81,6 +81,8 @@ model Category {
   slug     String @unique
   description String @default("")
   imageUrl String @default("")
+  icon      String @default("")
+  sortOrder Int    @default(0)
 
   books Book[]
 }
@@ -171,6 +173,9 @@ model Order {
   shippingAddressId String?
   paymentReference String @default("")
   paymentStatus String   @default("UNPAID")
+  trackingNumber String  @default("")
+  adminNote     String   @default("")
+  shippedAt     DateTime?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 

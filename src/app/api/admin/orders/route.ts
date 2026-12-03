@@ -1,97 +1,85 @@
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/lib/auth";
+import { requireAdmin } from "@/lib/admin-auth";
+import { ORDER_GROUPS, orderGroupWhere, type OrderGroup } from "@/lib/admin-orders";
 import { ok, err } from "@/lib/utils";
-import { NextRequest } from "next/server";
+import type { Prisma } from "@prisma/client";
+import { NextRequest, NextResponse } from "next/server";
 
-function getDateRange(filter: string): Date | null {
+function dateFrom(filter: string): Date | null {
   const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   switch (filter) {
-    case "today": {
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      return start;
-    }
-    case "week": {
-      const day = now.getDay();
-      const diff = day === 0 ? 6 : day - 1;
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diff);
-      return start;
-    }
-    case "month":
-      return new Date(now.getFullYear(), now.getMonth(), 1);
-    case "year":
-      return new Date(now.getFullYear(), 0, 1);
-    default:
-      return null;
+    case "today": return today;
+    case "week": return new Date(today.getTime() - 6 * 24 * 60 * 60 * 1000);
+    case "30": return new Date(today.getTime() - 29 * 24 * 60 * 60 * 1000);
+    case "year": return new Date(now.getFullYear(), 0, 1);
+    default: return null;
   }
 }
 
+const csvCell = (v: unknown) => {
+  const s = String(v ?? "");
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+/**
+ * Orders for the admin, grouped by what needs doing next.
+ * ?group=ship|payment|done|cancelled|all &q= &date=today|week|30|year &format=printed|soft &page= &export=csv
+ */
 export async function GET(req: NextRequest) {
-  const session = await auth();
-  if (!session?.user?.id || (session.user as { role: string }).role !== "ADMIN") {
-    return err("Forbidden", 403);
-  }
+  if (!(await requireAdmin())) return err("Forbidden", 403);
 
-  const { searchParams } = new URL(req.url);
-  const page = parseInt(searchParams.get("page") || "1");
-  const limit = parseInt(searchParams.get("limit") || "20");
-  const status = searchParams.get("status") || "";
-  const dateFilter = searchParams.get("date") || "";
-  const q = searchParams.get("q") || "";
+  const sp = new URL(req.url).searchParams;
+  const group = (ORDER_GROUPS.includes(sp.get("group") as OrderGroup) ? sp.get("group") : "ship") as OrderGroup;
+  const page = Math.max(1, parseInt(sp.get("page") || "1"));
+  const limit = Math.min(100, parseInt(sp.get("limit") || "20"));
+  const q = (sp.get("q") || "").trim();
+  const since = dateFrom(sp.get("date") || "");
+  const format = sp.get("format") || "";
 
-  const where: Record<string, unknown> = {};
-  if (status) where.status = status;
-
-  const dateFrom = getDateRange(dateFilter);
-  if (dateFrom) where.createdAt = { gte: dateFrom };
-
+  const filters: Prisma.OrderWhereInput[] = [];
   if (q) {
-    where.OR = [
+    filters.push({ OR: [
       { orderNumber: { contains: q, mode: "insensitive" } },
       { email: { contains: q, mode: "insensitive" } },
-    ];
+      { user: { name: { contains: q, mode: "insensitive" } } },
+    ] });
+  }
+  if (since) filters.push({ createdAt: { gte: since } });
+  if (format === "printed") filters.push({ items: { some: { format: "HARDCOPY" } } });
+  if (format === "soft") filters.push({ items: { none: { format: "HARDCOPY" } } });
+
+  const where: Prisma.OrderWhereInput = { AND: [orderGroupWhere(group), ...filters] };
+  const include = {
+    user: { select: { name: true, email: true } },
+    items: { select: { id: true, title: true, quantity: true, price: true, format: true, book: { select: { imageUrl: true, slug: true } } } },
+  } as const;
+
+  if (sp.get("export") === "csv") {
+    const rows = await prisma.order.findMany({ where, orderBy: { createdAt: "desc" }, take: 5000, include: { ...include, shippingAddress: true } });
+    const header = ["Order", "Date", "Customer", "Email", "Phone", "Books", "Subtotal", "Delivery", "Total", "Payment", "Status", "Tracking", "Address"];
+    const lines = rows.map((o) => [
+      o.orderNumber, o.createdAt.toISOString().slice(0, 16).replace("T", " "), o.user?.name ?? "", o.email, o.phone,
+      o.items.map((i) => `${i.title} (${i.format === "HARDCOPY" ? "printed" : "softcopy"}) x${i.quantity}`).join("; "),
+      o.subtotal, o.shipping, o.total, o.paymentStatus, o.status, o.trackingNumber,
+      o.shippingAddress ? [o.shippingAddress.street, o.shippingAddress.city, o.shippingAddress.state, o.shippingAddress.country].filter(Boolean).join(", ") : "",
+    ].map(csvCell).join(","));
+    return new NextResponse([header.join(","), ...lines].join("\n"), {
+      headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="orders-${group}-${new Date().toISOString().slice(0, 10)}.csv"` },
+    });
   }
 
-  const now = new Date();
-  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-  const sixtyDaysAgo = new Date(now.getTime() - 60 * 24 * 60 * 60 * 1000);
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
-  const [
-    orders, total, allOrders, prevOrders,
-    processingCount, shippedToday, prevRevenue,
-  ] = await Promise.all([
-    prisma.order.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * limit,
-      take: limit,
-      include: { items: true, user: { select: { name: true, email: true } }, shippingAddress: true },
-    }),
+  const [orders, total, ...counts] = await Promise.all([
+    prisma.order.findMany({ where, orderBy: { createdAt: "desc" }, skip: (page - 1) * limit, take: limit, include }),
     prisma.order.count({ where }),
-    prisma.order.aggregate({ where: { createdAt: { gte: thirtyDaysAgo } }, _sum: { total: true } }),
-    prisma.order.aggregate({ where: { createdAt: { gte: sixtyDaysAgo, lt: thirtyDaysAgo } }, _sum: { total: true } }),
-    prisma.order.count({ where: { status: { in: ["PROCESSING", "CONFIRMED"] } } }),
-    prisma.order.count({ where: { createdAt: { gte: todayStart }, status: { in: ["SHIPPED", "DELIVERED"] } } }),
-    prisma.order.aggregate({ where: { createdAt: { gte: sixtyDaysAgo, lt: thirtyDaysAgo } }, _sum: { total: true } }),
+    ...ORDER_GROUPS.map((g) => prisma.order.count({ where: orderGroupWhere(g) })),
   ]);
-
-  const allOrdersCount = await prisma.order.count();
-
-  const currentRevenue = allOrders._sum.total || 0;
-  const prevRevenueTotal = prevRevenue._sum.total || 0;
-  const revenueTrend = prevRevenueTotal > 0 ? ((currentRevenue - prevRevenueTotal) / prevRevenueTotal) * 100 : 0;
 
   return ok({
     orders,
-    total: allOrdersCount,
+    total,
     page,
-    pages: Math.ceil(total / limit),
-    stats: {
-      totalOrders: allOrdersCount,
-      processing: processingCount,
-      shippedToday: shippedToday,
-      totalRevenue: currentRevenue + prevRevenueTotal,
-      revenueTrend: Math.round(revenueTrend * 10) / 10,
-    },
+    pages: Math.max(1, Math.ceil(total / limit)),
+    counts: Object.fromEntries(ORDER_GROUPS.map((g, i) => [g, counts[i]])),
   });
 }

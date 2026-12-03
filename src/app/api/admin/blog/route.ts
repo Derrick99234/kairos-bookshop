@@ -16,6 +16,8 @@ export async function GET(req: NextRequest) {
 
   const where: Record<string, unknown> = {};
   if (q) where.OR = [{ title: { contains: q, mode: "insensitive" } }];
+  const category = searchParams.get("category");
+  if (category) where.category = category;
   if (published === "true") where.published = true;
   else if (published === "false") where.published = false;
 
@@ -28,8 +30,12 @@ export async function GET(req: NextRequest) {
     }),
     prisma.blogPost.count({ where }),
   ]);
-
-  return ok({ posts, total, page, pages: Math.ceil(total / limit) });
+  const [all, live, drafts] = await Promise.all([
+    prisma.blogPost.count(),
+    prisma.blogPost.count({ where: { published: true } }),
+    prisma.blogPost.count({ where: { published: false } }),
+  ]);
+  return ok({ posts, total, page, pages: Math.max(1, Math.ceil(total / limit)), counts: { all, live, drafts } });
 }
 
 export async function POST(req: Request) {

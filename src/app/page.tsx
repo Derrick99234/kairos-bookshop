@@ -8,7 +8,7 @@ import { BookCard, CardSkeleton, SHORT_LABELS, getBestVariant, useBookActions, t
 import { formatPrice, toCurrencyPrice } from "@/lib/price";
 
 interface Category {
-  id: string; name: string; slug: string; description: string; imageUrl: string; _count?: { books: number };
+  id: string; name: string; slug: string; description: string; imageUrl: string; _count?: { books: number }; icon?: string;
 }
 interface BlogPost {
   id: string; title: string; slug: string; excerpt: string; author: string; category: string; imageUrl: string; content?: string;
@@ -219,7 +219,7 @@ export default function Home() {
         <div className="lg:hidden flex gap-2 overflow-x-auto no-scrollbar px-4 pt-7">
           {categories.slice(0, 6).map((c, i) => (
             <Link key={c.id} href={`/books?category=${c.id}`} className={`shrink-0 flex items-center gap-2 h-11 px-4 rounded-xl text-sm font-semibold ${i === 0 ? "bg-primary text-white" : "bg-white border border-line text-ink"}`}>
-              <span className={`material-symbols-outlined text-[19px] ${i === 0 ? "" : "text-primary"}`}>{CATEGORY_ICONS[c.name] || "category"}</span>
+              <span className={`material-symbols-outlined text-[19px] ${i === 0 ? "" : "text-primary"}`}>{c.icon || CATEGORY_ICONS[c.name] || "category"}</span>
               {SHORT_LABELS[c.name] || c.name}
             </Link>
           ))}
@@ -312,7 +312,7 @@ export default function Home() {
                 <Link key={c.id} href={`/books?category=${c.id}`}
                   className={`relative overflow-hidden flex flex-col justify-between gap-5 lg:gap-8 min-h-[120px] lg:min-h-[160px] p-4 lg:p-[22px] rounded-2xl lg:rounded-[18px] transition-all hover:-translate-y-0.5 hover:shadow-[0_8px_24px_-8px_rgba(49,31,164,0.25)] ${big ? "col-span-2 bg-primary text-white" : "bg-white border border-line text-ink hover:border-primary/40"}`}>
                   <span className={`w-[42px] h-[42px] lg:w-[46px] lg:h-[46px] rounded-xl grid place-items-center ${big ? "bg-white/15" : "bg-tint text-primary"}`}>
-                    <span className="material-symbols-outlined">{CATEGORY_ICONS[c.name] || "category"}</span>
+                    <span className="material-symbols-outlined">{c.icon || CATEGORY_ICONS[c.name] || "category"}</span>
                   </span>
                   <div className={big ? "max-w-[60%]" : "max-w-[70%]"}>
                     <b className={`block leading-snug ${big ? "text-base lg:text-lg" : "text-[15px] lg:text-base"}`}>{catLabel(c.name)}</b>

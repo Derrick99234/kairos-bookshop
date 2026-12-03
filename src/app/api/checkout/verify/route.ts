@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { verifyPayment } from "@/lib/paystack";
 import { ok, err } from "@/lib/utils";
-import { sendOrderConfirmation } from "@/lib/email";
+import { fulfilPaidOrder } from "@/lib/fulfil";
 
 /**
  * Confirms a Paystack payment and fulfils the order exactly once.
@@ -31,34 +31,7 @@ export async function POST(req: Request) {
       return ok({ verified: false, status: "amount_mismatch", orderNumber: order.orderNumber });
     }
 
-    // Claim the order atomically so repeat calls (refreshes, retries) don't double-decrement stock or re-send emails.
-    const claimed = await prisma.order.updateMany({
-      where: { id: order.id, paymentStatus: { not: "PAID" } },
-      data: { paymentStatus: "PAID", status: "CONFIRMED", paymentReference: reference },
-    });
-
-    if (claimed.count === 1) {
-      const items = await prisma.orderItem.findMany({
-        where: { orderId: order.id },
-        select: { id: true, variantId: true, quantity: true, format: true },
-      });
-
-      for (const item of items) {
-        if (item.format === "HARDCOPY") {
-          if (item.variantId) {
-            await prisma.bookVariant.update({ where: { id: item.variantId }, data: { stock: { decrement: item.quantity } } });
-          }
-          await prisma.orderItem.update({ where: { id: item.id }, data: { fulfillmentStatus: "SHIPPING" } });
-        } else {
-          await prisma.orderItem.update({ where: { id: item.id }, data: { fulfillmentStatus: "DOWNLOADABLE" } });
-        }
-      }
-
-      const cart = await prisma.cart.findUnique({ where: { userId: order.userId } });
-      if (cart) await prisma.cartItem.deleteMany({ where: { cartId: cart.id } });
-
-      await sendOrderConfirmation(order.email, order.orderNumber);
-    }
+    await fulfilPaidOrder(order.id, reference);
 
     return ok({ verified: true, status: "success", orderId: order.id, orderNumber: order.orderNumber });
   } catch (e) {

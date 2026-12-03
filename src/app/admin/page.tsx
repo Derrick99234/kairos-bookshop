@@ -1,189 +1,225 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
+import { orderStatus } from "@/lib/orders";
+import { ago, btnPrimary, btnSecondary, btnSm, card, Cover, Empty, Icon, naira, plural, Spinner } from "@/components/admin/ui";
 
-interface Order {
-  id: string; orderNumber: string;
-  user: { name: string; email: string } | null;
-  email?: string;
-  total: number; status: string; createdAt: string;
-  items: { title: string; quantity: number }[];
+type Period = "7" | "30" | "year";
+interface Stats { revenue: number; orders: number; softcopies: number; printed: number }
+interface Data {
+  attention: { toShip: number; unpaid: number; missingPdf: number; unanswered: number; oldestUnansweredAt: string | null; lowStock: number };
+  stats: { current: Stats; previous: Stats };
+  series: { label: string; value: number }[];
+  latest: { id: string; orderNumber: string; email: string; total: number; status: string; paymentStatus: string; user: { name: string } | null; items: { format: string; quantity: number }[] }[];
+  bestSellers: { bookId: string; title: string; sold: number; revenue: number; imageUrl: string; slug: string }[];
 }
 
-interface CategoryPct {
-  name: string; books: number; pct: number;
+const periods: { id: Period; label: string; compare: string }[] = [
+  { id: "7", label: "Last 7 days", compare: "the 7 days before" },
+  { id: "30", label: "Last 30 days", compare: "the 30 days before" },
+  { id: "year", label: "This year", compare: "the same time last year" },
+];
+
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }
 
-interface LowStockBook {
-  title: string; stock: number; slug: string; imageUrl: string;
+function itemsLabel(items: { format: string; quantity: number }[]) {
+  const printed = items.filter((i) => i.format === "HARDCOPY").reduce((s, i) => s + i.quantity, 0);
+  const soft = items.filter((i) => i.format !== "HARDCOPY").reduce((s, i) => s + i.quantity, 0);
+  return [printed && `${printed} printed`, soft && plural(soft, "softcopy", "softcopies")].filter(Boolean).join(", ");
 }
 
-interface DashboardData {
-  totalOrders: number;
-  totalRevenue: number;
-  totalBooks: number;
-  totalUsers: number;
-  revenueTrend: number;
-  orderTrend: number;
-  recentOrders: Order[];
-  categories: CategoryPct[];
-  lowStockBooks: LowStockBook[];
+/** Plain-language label for the admin: what happens next with this order. */
+function nextStep(o: Data["latest"][number]) {
+  if (o.status === "CANCELLED") return { text: "Cancelled", tone: "text-ink-muted" };
+  if (o.paymentStatus !== "PAID") return { text: "Payment not confirmed", tone: "text-secondary" };
+  const printed = o.items.some((i) => i.format === "HARDCOPY");
+  if (printed && !["SHIPPED", "DELIVERED"].includes(o.status)) return { text: "Ready to ship", tone: "text-[#9a5b00]" };
+  return { text: printed ? orderStatus(o).label : "In their library", tone: "text-[#157347]" };
 }
 
-const statusBadge: Record<string, string> = {
-  PENDING: "bg-orange-100 text-orange-800",
-  CONFIRMED: "bg-blue-100 text-blue-800",
-  PROCESSING: "bg-blue-100 text-blue-800",
-  SHIPPED: "bg-green-100 text-green-800",
-  DELIVERED: "bg-green-100 text-green-800",
-  CANCELLED: "bg-red-100 text-red-800",
-  REFUNDED: "bg-red-100 text-red-800",
-};
+function Delta({ now, before, money }: { now: number; before: number; money?: boolean }) {
+  if (before === 0 && now === 0) return <p className="mt-1.5 text-[12.5px] text-ink-muted">No sales in either period</p>;
+  if (before === 0) return <p className="mt-1.5 text-[12.5px] text-[#157347] flex items-center gap-1"><Icon name="trending_up" className="!text-[16px]" />New this period</p>;
+  const diff = now - before;
+  const up = diff >= 0;
+  const text = money ? `${Math.abs(Math.round((diff / before) * 100))}% ${up ? "more" : "less"}` : `${Math.abs(diff).toLocaleString()} ${up ? "more" : "fewer"}`;
+  return <p className={`mt-1.5 text-[12.5px] flex items-center gap-1 ${up ? "text-[#157347]" : "text-[#9a5b00]"}`}><Icon name={up ? "trending_up" : "trending_down"} className="!text-[16px]" />{text}</p>;
+}
 
-export default function AdminDashboard() {
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [showAllCats, setShowAllCats] = useState(false);
+export default function AdminHome() {
+  const { data: session } = useSession();
+  const [period, setPeriod] = useState<Period>("30");
+  const [data, setData] = useState<Data | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    fetch("/api/admin")
-      .then((r) => r.json())
-      .then(setData)
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, []);
+    let live = true;
+    fetch(`/api/admin?period=${period}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) => { if (live) { setData(d); setFailed(false); } })
+      .catch(() => live && setFailed(true));
+    return () => { live = false; };
+  }, [period]);
 
-  if (loading) {
-    return <div className="flex items-center justify-center py-unit-xl text-on-surface-variant">Loading...</div>;
-  }
-  if (!data) {
-    return <div className="flex items-center justify-center py-unit-xl text-error">Failed to load</div>;
-  }
+  const today = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  const p = periods.find((x) => x.id === period)!;
 
-  const stats = [
-    { label: "Total Revenue", value: `₦${data.totalRevenue.toLocaleString()}`, icon: "payments", trend: `${data.revenueTrend >= 0 ? "+" : ""}${data.revenueTrend}% from last month`, up: data.revenueTrend >= 0, color: "bg-primary/5 text-primary" },
-    { label: "Total Orders", value: data.totalOrders.toLocaleString(), icon: "shopping_bag", trend: `${data.orderTrend >= 0 ? "+" : ""}${data.orderTrend}% from last month`, up: data.orderTrend >= 0, color: "bg-primary/5 text-primary" },
-    { label: "Books Sold", value: data.totalBooks.toLocaleString(), icon: "auto_stories", trend: `${data.lowStockBooks.length} low stock items`, up: data.lowStockBooks.length <= 3, color: "bg-primary/5 text-primary" },
-    { label: "Active Customers", value: data.totalUsers.toLocaleString(), icon: "person_check", trend: `${data.recentOrders.filter((o) => o.user).length} recent buyers`, up: true, color: "bg-primary/5 text-primary" },
-  ];
+  if (failed && !data) return <Empty icon="cloud_off" title="Couldn't load your dashboard">Check your connection and refresh the page.</Empty>;
+  if (!data) return <Spinner />;
+
+  const a = data.attention;
+  const todos = [
+    a.toShip > 0 && { icon: "local_shipping", tone: "amber", title: `${plural(a.toShip, "printed order")} ${a.toShip === 1 ? "is" : "are"} waiting to ship`, text: "They are paid. Pack them, then mark each one as shipped so the customer gets an update.", action: "Ship orders", href: "/admin/orders?group=ship" },
+    a.unpaid > 0 && { icon: "credit_card_off", tone: "red", title: `${plural(a.unpaid, "order")} ${a.unpaid === 1 ? "has" : "have"} no confirmed payment`, text: "From the last 14 days. Some customers don't finish paying; check Paystack in case the money arrived.", action: "Check payments", href: "/admin/orders?group=payment" },
+    a.missingPdf > 0 && { icon: "picture_as_pdf", tone: "red", title: `${plural(a.missingPdf, "book")} ${a.missingPdf === 1 ? "is" : "are"} on sale without a PDF`, text: "People who buy these softcopies get nothing to download. Upload the files or hide the books.", action: "Fix books", href: "/admin/books?tab=attention" },
+    a.unanswered > 0 && { icon: "mail", tone: "indigo", title: `${plural(a.unanswered, "message")} ${a.unanswered === 1 ? "is" : "are"} waiting for a reply`, text: a.oldestUnansweredAt ? `The oldest came in ${ago(a.oldestUnansweredAt)}.` : "", action: "Open messages", href: "/admin/contact" },
+    a.lowStock > 0 && { icon: "inventory_2", tone: "amber", title: `${plural(a.lowStock, "printed book")} ${a.lowStock === 1 ? "is" : "are"} running low`, text: "5 copies or fewer left. Restock, or set the stock to 0 to stop selling printed copies.", action: "See books", href: "/admin/books?format=printed" },
+  ].filter(Boolean) as { icon: string; tone: "amber" | "red" | "indigo"; title: string; text: string; action: string; href: string }[];
+  const tile = { amber: "bg-[#fff3df] text-[#9a5b00]", red: "bg-blush text-secondary", indigo: "bg-tint text-primary" };
+
+  const max = Math.max(...data.series.map((s) => s.value), 1);
+  const peak = data.series.reduce((m, s) => (s.value > m.value ? s : m), data.series[0] ?? { label: "", value: 0 });
+  const { current: c, previous: prev } = data.stats;
+  const tickEvery = Math.max(1, Math.ceil(data.series.length / 5));
 
   return (
-    <div>
-      <div className="mb-unit-lg">
-        <h2 className="font-headline-lg text-headline-lg text-on-surface">Opportune Insights</h2>
-        <p className="font-body-md text-body-md text-on-surface-variant">Reviewing the digital stewardship for today.</p>
-      </div>
+    <div className="flex flex-col gap-7">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-[13.5px] text-ink-muted mb-1.5">{today}</p>
+          <h1 className="font-display font-bold text-[26px] lg:text-[32px] tracking-[-0.02em]">{greeting()}, {session?.user?.name?.split(" ")[0] || "Admin"}</h1>
+        </div>
+        <div className="flex flex-wrap gap-2.5">
+          <a href="/" target="_blank" rel="noopener" className={btnSecondary}><Icon name="open_in_new" />View store</a>
+          <Link href="/admin/books/new" className={btnPrimary}><Icon name="add" />Add a book</Link>
+        </div>
+      </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-gutter mb-unit-lg">
-        {stats.map((s) => (
-          <div key={s.label} className="bg-surface-container-lowest p-unit-md border border-outline-variant rounded-xl flex flex-col">
-            <div className="flex justify-between items-start">
-              <span className="font-label-md text-label-md text-outline uppercase tracking-wider">{s.label}</span>
-              <div className={`p-2 rounded-lg ${s.color}`}>
-                <span className="material-symbols-outlined">{s.icon}</span>
-              </div>
-            </div>
-            <div className="mt-4">
-              <h3 className="font-headline-md text-headline-md font-bold">{s.value}</h3>
-              <div className={`flex items-center mt-2 font-label-md text-label-md ${s.up ? "text-green-600" : "text-red-600"}`}>
-                <span className="material-symbols-outlined text-sm mr-1">{s.up ? "trending_up" : "trending_down"}</span>
-                <span>{s.trend}</span>
-              </div>
-            </div>
+      <section aria-labelledby="todo" className={card}>
+        <div className="flex items-baseline justify-between gap-3 px-6 pt-5 pb-3">
+          <h2 id="todo" className="text-[17px] font-bold">Needs your attention</h2>
+          <span className="text-[13px] text-ink-muted">{todos.length ? plural(todos.length, "thing") + " to do" : ""}</span>
+        </div>
+        {todos.length === 0 ? (
+          <div className="flex items-center gap-3 px-6 py-5 border-t border-[#efedf6] text-[15px]">
+            <span className="w-[42px] h-[42px] rounded-xl bg-[#e6f4ec] text-[#157347] grid place-items-center"><Icon name="check" /></span>
+            You&apos;re all caught up. Nothing needs doing right now.
           </div>
-        ))}
-      </div>
+        ) : (
+          <ul>
+            {todos.map((t) => (
+              <li key={t.title} className="flex flex-wrap items-center gap-4 px-6 py-4 border-t border-[#efedf6]">
+                <span className={`w-[42px] h-[42px] rounded-xl grid place-items-center shrink-0 ${tile[t.tone]}`}><Icon name={t.icon} /></span>
+                <div className="flex-[1_1_300px] min-w-0">
+                  <p className="text-[15px] font-semibold">{t.title}</p>
+                  {t.text && <p className="mt-0.5 text-[13.5px] text-ink-muted leading-relaxed">{t.text}</p>}
+                </div>
+                <Link href={t.href} className={`${btnSecondary} !h-[38px]`}>{t.action}<Icon name="arrow_forward" className="!text-[18px]" /></Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-gutter">
-        <div className="lg:col-span-2 bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden">
-          <div className="p-unit-md border-b border-outline-variant flex justify-between items-center">
-            <h4 className="font-headline-md text-headline-md">Recent Orders</h4>
-            <a href="/admin/orders" className="text-primary font-label-md text-label-md hover:underline">View All</a>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead className="bg-surface-container-low text-outline font-label-sm text-label-sm uppercase tracking-wider">
-                <tr>
-                  <th className="px-6 py-4">Order ID</th>
-                  <th className="px-6 py-4">Customer</th>
-                  <th className="px-6 py-4">Items</th>
-                  <th className="px-6 py-4">Date</th>
-                  <th className="px-6 py-4">Amount</th>
-                  <th className="px-6 py-4">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-variant">
-                {data.recentOrders.length === 0 ? (
-                  <tr><td colSpan={6} className="px-6 py-8 text-center text-on-surface-variant">No orders yet</td></tr>
-                ) : data.recentOrders.map((order) => (
-                  <tr key={order.id} className="hover:bg-surface-container-low/50 transition-colors">
-                    <td className="px-6 py-4 font-label-md text-label-md text-primary">#{order.orderNumber}</td>
-                    <td className="px-6 py-4 font-body-md text-body-md">{order.user?.name || order.email || "Guest"}</td>
-                    <td className="px-6 py-4 text-sm text-on-surface-variant">{order.items.length}</td>
-                    <td className="px-6 py-4 text-on-surface-variant text-sm">{new Date(order.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</td>
-                    <td className="px-6 py-4 font-label-md text-label-md font-bold">₦{order.total.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                    <td className="px-6 py-4">
-                      <span className={`px-2 py-1 rounded font-label-sm text-label-sm ${statusBadge[order.status] || "bg-surface-container text-on-surface-variant"}`}>{order.status}</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <section aria-labelledby="sales" className={`${card} px-5 sm:px-6 pt-5 pb-6`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="sales" className="text-[17px] font-bold">Sales</h2>
+          <div role="group" aria-label="Period" className="inline-flex p-[3px] bg-tint-2 rounded-[10px]">
+            {periods.map((x) => (
+              <button key={x.id} type="button" aria-pressed={period === x.id} onClick={() => setPeriod(x.id)} className={`h-[34px] px-3.5 rounded-lg text-[13px] font-semibold transition-colors ${period === x.id ? "bg-white text-ink shadow-[0_1px_3px_rgba(26,24,48,0.12)]" : "text-ink-muted"}`}>{x.label}</button>
+            ))}
           </div>
         </div>
 
-        <div className="space-y-gutter">
-          <div className="bg-surface-container-lowest border border-outline-variant rounded-xl p-unit-md">
-            <h4 className="font-headline-md text-headline-md mb-4">Categories</h4>
-            {data.categories.length === 0 ? (
-              <p className="text-sm text-on-surface-variant">No categories yet</p>
-            ) : (
-              <div className="space-y-4">
-                {(showAllCats ? data.categories : data.categories.slice(0, 8)).map((cat) => (
-                  <div key={cat.name}>
-                    <div className="flex justify-between mb-1">
-                      <span className="font-label-md text-label-md text-on-surface-variant">{cat.name}</span>
-                      <span className="font-label-md text-label-md font-bold">{cat.pct}%</span>
-                    </div>
-                    <div className="w-full bg-surface-container-high h-2 rounded-full overflow-hidden">
-                      <div className="bg-primary h-full rounded-full" style={{ width: `${cat.pct}%` }} />
-                    </div>
-                  </div>
-                ))}
-                {data.categories.length > 8 && (
-                  <button onClick={() => setShowAllCats(!showAllCats)} className="w-full text-center text-primary font-label-md text-label-md py-2 hover:underline">
-                    {showAllCats ? "Show Less" : `View All (${data.categories.length})`}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="bg-surface-container-lowest border border-outline-variant rounded-xl p-unit-md">
-            <div className="flex items-center gap-2 mb-4">
-              <span className="material-symbols-outlined text-secondary">warning</span>
-              <h4 className="font-headline-md text-headline-md">Low Stock</h4>
+        <div className="grid grid-cols-2 lg:grid-cols-4 mt-5 border border-[#efedf6] rounded-xl overflow-hidden">
+          {[
+            { label: "Revenue", value: naira(c.revenue), d: <Delta now={c.revenue} before={prev.revenue} money /> },
+            { label: "Paid orders", value: c.orders.toLocaleString(), d: <Delta now={c.orders} before={prev.orders} /> },
+            { label: "Softcopies sold", value: c.softcopies.toLocaleString(), d: <Delta now={c.softcopies} before={prev.softcopies} /> },
+            { label: "Printed copies sold", value: c.printed.toLocaleString(), d: <Delta now={c.printed} before={prev.printed} /> },
+          ].map((s, i) => (
+            <div key={s.label} className={`px-[18px] py-4 ${i % 2 ? "border-l border-[#efedf6]" : ""} ${i > 1 ? "border-t lg:border-t-0 border-[#efedf6]" : ""} ${i === 2 ? "lg:border-l" : ""}`}>
+              <p className="text-[13px] text-ink-muted">{s.label}</p>
+              <p className="mt-1.5 font-display text-[22px] lg:text-[26px] font-bold tracking-[-0.01em]">{s.value}</p>
+              {s.d}
             </div>
-            {data.lowStockBooks.length === 0 ? (
-              <p className="text-sm text-on-surface-variant">All books are well stocked</p>
-            ) : (
-              <div className="space-y-3">
-                {data.lowStockBooks.slice(0, 5).map((item) => (
-                  <div key={item.slug} className="p-3 bg-surface-container-low rounded-lg flex items-center justify-between">
-                    <div>
-                      <p className="font-label-md text-label-md text-on-surface">{item.title}</p>
-                    </div>
-                    <span className={`text-sm font-bold ${item.stock === 0 ? "text-red-600" : "text-secondary"}`}>{item.stock} Left</span>
-                  </div>
-                ))}
-                {data.lowStockBooks.length > 5 && (
-                  <a href="/admin/books?filter=low" className="block w-full text-center text-primary font-label-md text-label-md py-2 hover:underline">View All</a>
-                )}
-              </div>
-            )}
+          ))}
+        </div>
+        <p className="mt-2 text-[12.5px] text-ink-muted">Compared with {p.compare}. Only paid orders count.</p>
+
+        <div className="mt-6">
+          <div className="flex justify-between text-[12.5px] text-ink-muted mb-2">
+            <span>Revenue {period === "year" ? "per month" : "per day"}</span>
+            {peak.value > 0 && <span>Best: {naira(peak.value)} on {peak.label}</span>}
+          </div>
+          <div role="img" aria-label={`Revenue ${period === "year" ? "per month" : "per day"}, ${p.label.toLowerCase()}`} className="h-40 flex items-end gap-[3px] sm:gap-1.5 border-b border-line">
+            {data.series.map((s) => (
+              <span key={s.label} title={`${s.label}: ${naira(s.value)}`} className={`flex-1 rounded-t ${s === peak && s.value > 0 ? "bg-primary" : "bg-lilac"}`} style={{ height: `${Math.max(s.value ? 3 : 1, (s.value / max) * 100)}%` }} />
+            ))}
+          </div>
+          <div className="flex justify-between text-xs text-ink-muted mt-2">
+            {data.series.filter((_, i) => i % tickEvery === 0 || i === data.series.length - 1).map((s) => <span key={s.label}>{s.label}</span>)}
           </div>
         </div>
+      </section>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <section aria-labelledby="latest" className={card}>
+          <div className="flex justify-between items-baseline px-6 pt-5 pb-2">
+            <h2 id="latest" className="text-[17px] font-bold">Latest orders</h2>
+            <Link href="/admin/orders?group=all" className="text-[13.5px] font-semibold text-primary hover:underline">All orders</Link>
+          </div>
+          {data.latest.length === 0 ? <Empty icon="receipt_long" title="No orders yet" /> : (
+            <ul className="pb-2">
+              {data.latest.map((o) => {
+                const s = nextStep(o);
+                return (
+                  <li key={o.id}>
+                    <Link href={`/admin/orders/${o.id}`} className="flex items-center gap-3.5 px-6 py-3 border-t border-[#efedf6] hover:bg-page">
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-[14.5px] font-semibold truncate">{o.user?.name || o.email}</span>
+                        <span className="block text-[13px] text-ink-muted mt-0.5">#{o.orderNumber} · {itemsLabel(o.items)}</span>
+                      </span>
+                      <span className="text-right">
+                        <span className="block text-[14.5px] font-semibold">{naira(o.total)}</span>
+                        <span className={`block text-[12.5px] font-semibold mt-0.5 ${s.tone}`}>{s.text}</span>
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section aria-labelledby="best" className={card}>
+          <div className="flex justify-between items-baseline px-6 pt-5 pb-2">
+            <h2 id="best" className="text-[17px] font-bold">Best sellers · {p.label.toLowerCase()}</h2>
+            <Link href="/admin/books?sort=best" className="text-[13.5px] font-semibold text-primary hover:underline">All books</Link>
+          </div>
+          {data.bestSellers.length === 0 ? <Empty icon="auto_stories" title="No sales in this period" /> : (
+            <ol className="pb-2">
+              {data.bestSellers.map((b, i) => (
+                <li key={b.bookId} className="flex items-center gap-3.5 px-6 py-2.5 border-t border-[#efedf6]">
+                  <span className="w-4 text-[13px] font-semibold text-[#6e6a88]">{i + 1}</span>
+                  <Cover src={b.imageUrl} className="w-[34px] h-12" />
+                  <Link href={`/admin/books/${b.slug}`} className="flex-1 min-w-0 text-[14.5px] font-semibold capitalize truncate hover:text-primary">{b.title.toLowerCase()}</Link>
+                  <span className="text-right">
+                    <span className="block text-[14.5px] font-semibold">{b.sold} sold</span>
+                    <span className="block text-[12.5px] text-ink-muted">{naira(b.revenue)}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
       </div>
+      <Link href="/admin/books#homepage" className={`${btnSecondary} ${btnSm} self-start`}><Icon name="star" className="!text-[18px]" />Manage homepage picks</Link>
     </div>
   );
 }

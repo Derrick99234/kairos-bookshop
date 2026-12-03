@@ -50,6 +50,7 @@ export const categorySchema = z.object({
   slug: z.string().min(1, "Slug is required"),
   description: z.string().optional().default(""),
   imageUrl: z.string().optional().default(""),
+  icon: z.string().max(60).optional().default(""),
 });
 
 export const cartItemSchema = z.object({

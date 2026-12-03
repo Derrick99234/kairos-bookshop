@@ -3,6 +3,15 @@ import { auth } from "@/lib/auth";
 import { blogSchema } from "@/lib/validations";
 import { ok, err } from "@/lib/utils";
 
+/** One post, for the editor. */
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const session = await auth();
+  if (session?.user?.role !== "ADMIN") return err("Unauthorized", 401);
+  const post = await prisma.blogPost.findUnique({ where: { id: (await params).id } });
+  if (!post) return err("Post not found", 404);
+  return ok(post);
+}
+
 export async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
