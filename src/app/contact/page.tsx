@@ -2,13 +2,7 @@
 
 import { useState } from "react";
 
-const WHATSAPP = "https://wa.me/2348135672235";
-const SOCIAL = [
-  ["YouTube", "https://www.youtube.com/@ArkofLightforallNations"],
-  ["Facebook", "https://www.facebook.com/arkoflightforallnations"],
-  ["Instagram", "https://www.instagram.com/gospelpillars"],
-  ["WhatsApp", WHATSAPP],
-];
+import { ADDRESSES, SocialLinks, WHATSAPP_URL as WHATSAPP } from "@/components/Social";
 
 const inputCls = "w-full h-12 px-3.5 rounded-xl border border-line bg-white text-[15px] text-ink placeholder:text-[#8a86a3] outline-none focus:border-primary focus:ring-[3px] focus:ring-tint transition-shadow";
 
@@ -82,9 +76,12 @@ export default function ContactPage() {
               <h2 className="font-display font-bold text-xl mb-1">Reach us directly</h2>
               <Info icon="call" label="Call"><a href="tel:+2348135672235" className="hover:text-primary">+234 813 567 2235</a></Info>
               <Info icon="mail" label="Email"><a href="mailto:info@kairosbookshop.org" className="hover:text-primary break-all">info@kairosbookshop.org</a></Info>
-              <Info icon="location_on" label="Visit">180 Freedom Way, after Renee Supermarket, off Admiralty Way, Lekki Phase 1, Lagos</Info>
-              <div className="flex flex-wrap gap-x-4 gap-y-2 pt-4 border-t border-line text-sm font-semibold">
-                {SOCIAL.map(([l, u]) => <a key={l} href={u} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{l}</a>)}
+              {ADDRESSES.map((a) => (
+                <Info key={a.lines} icon="location_on" label={a.name ? `Visit · ${a.name}` : "Visit"}>{a.lines}</Info>
+              ))}
+              <div className="pt-4 border-t border-line">
+                <p className="mb-2.5 text-[13px] font-semibold text-ink-muted">Follow Kairos Bookshop</p>
+                <SocialLinks />
               </div>
             </section>
             <section className="relative overflow-hidden bg-ink-deep text-white rounded-[20px] p-6 lg:p-[26px]">

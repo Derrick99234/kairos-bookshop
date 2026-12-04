@@ -3,10 +3,11 @@
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import Header, { Wordmark } from "./Header";
+import { ADDRESSES, SocialLinks } from "./Social";
 import { AUTH_ROUTES } from "./auth/AuthUI";
 
 const footerCols = [
-  { title: "Shop", links: [["All books", "/books"], ["Blog", "/blog"], ["About us", "/about"], ["Contact", "/contact"]] },
+  { title: "Shop", links: [["All books", "/books"], ["Blog", "/blog"], ["About the Author", "/about-the-author"], ["Contact", "/contact"]] },
   { title: "Help", links: [["My orders", "/account/orders"], ["Shipping info", "/shipping-info"], ["Returns", "/returns"], ["Privacy policy", "/privacy-policy"], ["Terms of service", "/terms-of-service"]] },
 ];
 
@@ -26,12 +27,7 @@ export default function PageShell({ children }: { children: React.ReactNode }) {
               <div className="col-span-2 lg:col-span-1 flex flex-col gap-3.5">
                 <Link href="/" aria-label="Kairos Bookshop home" className="self-start"><Wordmark /></Link>
                 <p className="text-ink-muted text-[14.5px] max-w-[38ch]">The publishing arm of Gospel Pillars International, sharing kingdom knowledge with readers everywhere.</p>
-                <div className="flex flex-wrap gap-4 text-sm font-medium">
-                  <a href="https://www.youtube.com/@ArkofLightforallNations" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">YouTube</a>
-                  <a href="https://www.facebook.com/arkoflightforallnations" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Facebook</a>
-                  <a href="https://www.instagram.com/gospelpillars" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Instagram</a>
-                  <a href="https://wa.me/2348135672235" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">WhatsApp</a>
-                </div>
+                <SocialLinks />
               </div>
               {footerCols.map((col) => (
                 <div key={col.title}>
@@ -44,7 +40,12 @@ export default function PageShell({ children }: { children: React.ReactNode }) {
               <div className="col-span-2 lg:col-span-1">
                 <h4 className="mb-3.5 text-xs tracking-[0.12em] uppercase text-ink-muted font-semibold">Visit or call</h4>
                 <ul className="flex flex-col gap-2.5 text-[14.5px] text-ink-muted">
-                  <li className="flex gap-2.5"><span className="material-symbols-outlined text-[19px] text-primary">location_on</span>180 Freedom Way, after Renee Supermarket, off Admiralty Way, Lekki Phase 1, Lagos</li>
+                  {ADDRESSES.map((a) => (
+                    <li key={a.lines} className="flex gap-2.5">
+                      <span className="material-symbols-outlined text-[19px] text-primary">location_on</span>
+                      <span>{a.name && <b className="block font-semibold text-ink">{a.name}</b>}{a.lines}</span>
+                    </li>
+                  ))}
                   <li className="flex gap-2.5"><span className="material-symbols-outlined text-[19px] text-primary">call</span><a href="tel:+2348135672235" className="hover:text-ink">+234 813 567 2235</a></li>
                   <li className="flex gap-2.5"><span className="material-symbols-outlined text-[19px] text-primary">mail</span><a href="mailto:info@kairosbookshop.org" className="hover:text-ink">info@kairosbookshop.org</a></li>
                 </ul>
