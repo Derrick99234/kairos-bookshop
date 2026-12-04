@@ -72,9 +72,13 @@ function cleanContent(html: string): string {
   return cleaned.join("\n");
 }
 
+/** Plain text with HTML entities decoded (WordPress sends titles like "God&#8217;s"). */
 function stripHtml(html: string): string {
-  return html.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+  return cheerio.load(`<div>${html}</div>`)("div").text().replace(/\s+/g, " ").trim();
 }
+
+/** --dry lists what would be imported without writing anything. */
+const dryRun = process.argv.includes("--dry");
 
 async function fetchAllPosts(): Promise<WPPost[]> {
   const posts: WPPost[] = [];
@@ -112,7 +116,7 @@ async function main() {
       continue;
     }
 
-    const title = wp.title.rendered;
+    const title = stripHtml(wp.title.rendered);
     const excerpt = stripHtml(wp.excerpt.rendered).slice(0, 300);
     const content = cleanContent(wp.content.rendered);
     const published = wp.status === "publish";
@@ -133,6 +137,12 @@ async function main() {
 
     const createdAt = new Date(wp.date);
 
+    if (dryRun) {
+      console.log(`  WOULD IMPORT: "${title}" (${slug}) · ${category} · ${wp.date.slice(0, 10)}`);
+      imported++;
+      continue;
+    }
+
     await prisma.blogPost.create({
       data: { title, slug, excerpt, content, author, category, imageUrl, published, createdAt },
     });
@@ -141,9 +151,9 @@ async function main() {
     imported++;
   }
 
-  console.log(`\nDone. Imported: ${imported}, Skipped: ${skipped}`);
+  console.log(`\n${dryRun ? "Dry run, nothing written. Would import" : "Done. Imported"}: ${imported}, Skipped (already on the site): ${skipped}`);
 }
 
 main()
   .catch(console.error)
-  .finally(() => prisma.$disconnect());
+  .finally(async () => { await prisma.$disconnect(); await pool.end(); });
