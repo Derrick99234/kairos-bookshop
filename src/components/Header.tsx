@@ -11,7 +11,7 @@ const navLinks = [
   { label: "Home", href: "/", icon: "home" },
   { label: "Shop", href: "/books", icon: "menu_book" },
   { label: "Blog", href: "/blog", icon: "article" },
-  { label: "About", href: "/about", icon: "info" },
+  { label: "About the Author", href: "/about-the-author", icon: "person" },
   { label: "Contact", href: "/contact", icon: "mail" },
 ];
 

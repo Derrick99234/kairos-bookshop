@@ -377,7 +377,7 @@ export default function Home() {
             </div>
             <div className="flex gap-2.5 flex-wrap pt-1.5">
               <Link href="/books" className="h-[50px] px-6 rounded-xl bg-primary text-white font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#25168a] transition-colors flex-1 lg:flex-none">Explore his books<span className="material-symbols-outlined text-[20px]">arrow_forward</span></Link>
-              <Link href="/about" className="hidden lg:inline-flex h-[50px] px-6 rounded-xl border border-line bg-white text-ink font-semibold items-center hover:bg-tint-2 transition-colors">Read his story</Link>
+              <Link href="/about-the-author" className="hidden lg:inline-flex h-[50px] px-6 rounded-xl border border-line bg-white text-ink font-semibold items-center hover:bg-tint-2 transition-colors">Read his story</Link>
             </div>
           </div>
         </div>
