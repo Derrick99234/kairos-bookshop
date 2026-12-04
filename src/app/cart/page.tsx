@@ -7,7 +7,6 @@ import Link from "next/link";
 import { useCurrency } from "@/lib/useCurrency";
 import { useCartCount } from "@/lib/useCartCount";
 import { formatPrice, toCurrencyPrice } from "@/lib/price";
-import { deliveryFee } from "@/lib/delivery";
 import { BookCard, CardSkeleton, formatName, useBookActions, type Book } from "@/components/BookCard";
 import OrderTotals from "@/components/OrderTotals";
 
@@ -68,7 +67,7 @@ export default function CartPage() {
   const router = useRouter();
   const [cart, setCart] = useState<Cart | null>(null);
   const [loading, setLoading] = useState(true);
-  const { currency, usdRate, deliveryFee: fee, freeDeliveryFrom } = useCurrency();
+  const { currency, usdRate } = useCurrency();
   const { optimisticRemove } = useCartCount();
 
   useEffect(() => {
@@ -103,22 +102,11 @@ export default function CartPage() {
 
   const printed = cart.items.filter((i) => i.variant.format === "HARDCOPY");
   const hasPrinted = printed.length > 0;
-  const printedSubtotal = printed.reduce((s, i) => s + i.variant.price * i.quantity, 0);
   const subtotal = cart.items.reduce((s, i) => s + i.variant.price * i.quantity, 0);
-  const shipping = deliveryFee(printedSubtotal, hasPrinted, fee, freeDeliveryFrom);
+  const shipping = 0; // delivery is arranged with the customer, not charged at checkout
   const count = cart.items.reduce((n, i) => n + i.quantity, 0);
-  const toFree = Math.max(0, freeDeliveryFrom - printedSubtotal);
   const money = (n: number, usd = 0) => formatPrice(toCurrencyPrice(n, usd, currency, usdRate), currency);
 
-  const freeBar = hasPrinted && freeDeliveryFrom > 0 && (
-    <div className="bg-tint-2 rounded-2xl px-4 lg:px-[18px] py-4 flex flex-col gap-2.5">
-      <span className="flex items-center gap-2.5 text-[14.5px]">
-        <span className="material-symbols-outlined text-[20px] text-primary">local_shipping</span>
-        {toFree > 0 ? <span>Add <b>{money(toFree)}</b> more in printed books for free delivery.</span> : <span><b>You get free delivery</b> on your printed books.</span>}
-      </span>
-      <div className="h-1.5 rounded-full bg-white overflow-hidden"><div className="h-full bg-primary rounded-full transition-all" style={{ width: `${Math.min(100, (printedSubtotal / freeDeliveryFrom) * 100)}%` }} /></div>
-    </div>
-  );
 
   const summary = (
     <div className="bg-white border border-line rounded-[20px] p-5 lg:p-[26px] flex flex-col gap-4">
@@ -144,7 +132,6 @@ export default function CartPage() {
 
         <div className="grid lg:grid-cols-[minmax(0,1fr)_400px] gap-6 lg:gap-12 items-start">
           <div className="flex flex-col gap-2">
-            {freeBar}
             <ul>
               {cart.items.map((item) => {
                 const v = item.variant;
@@ -165,7 +152,7 @@ export default function CartPage() {
                       </div>
                       <span className="text-[13.5px] lg:text-sm text-ink-muted">{formatName(v.format)}</span>
                       {isPrinted ? (
-                        <span className="inline-flex items-center gap-1.5 text-[13px] text-ink-muted"><span className="material-symbols-outlined text-[17px]">local_shipping</span>Delivered to your door</span>
+                        <span className="inline-flex items-center gap-1.5 text-[13px] text-ink-muted"><span className="material-symbols-outlined text-[17px]">local_shipping</span>Delivery fee depends on your location</span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary"><span className="material-symbols-outlined text-[17px]">download</span>Instant download after payment</span>
                       )}

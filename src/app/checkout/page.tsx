@@ -6,7 +6,6 @@ import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { useCurrency } from "@/lib/useCurrency";
 import { formatPrice, toCurrencyPrice } from "@/lib/price";
-import { deliveryFee } from "@/lib/delivery";
 import { NIGERIAN_STATES } from "@/lib/nigeria";
 import { formatName } from "@/components/BookCard";
 import { Wordmark } from "@/components/Header";
@@ -57,7 +56,7 @@ function Choice({ checked, onChange, title, sub, name }: { checked: boolean; onC
 export default function CheckoutPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
-  const { currency, usdRate, deliveryFee: fee, freeDeliveryFrom } = useCurrency();
+  const { currency, usdRate } = useCurrency();
   const [items, setItems] = useState<CartItem[] | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [addressId, setAddressId] = useState<string>("new");
@@ -108,9 +107,8 @@ export default function CheckoutPage() {
 
   const printed = items.filter((i) => i.variant.format === "HARDCOPY");
   const hasPrinted = printed.length > 0;
-  const printedSubtotal = printed.reduce((s, i) => s + i.variant.price * i.quantity, 0);
   const subtotal = items.reduce((s, i) => s + i.variant.price * i.quantity, 0);
-  const shipping = deliveryFee(printedSubtotal, hasPrinted, fee, freeDeliveryFrom);
+  const shipping = 0; // delivery is arranged with the customer, not charged at checkout
   const total = subtotal + shipping;
   const count = items.reduce((n, i) => n + i.quantity, 0);
   const money = (n: number) => formatPrice(toCurrencyPrice(n, 0, currency, usdRate), currency);

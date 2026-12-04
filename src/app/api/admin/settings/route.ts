@@ -7,7 +7,7 @@ import bcrypt from "bcryptjs";
 const PLAIN_KEYS = ["paystackPublicKey", "smtpHost", "smtpPort", "smtpUser", "smtpFrom", "gaTrackingId", "fbPixelId"] as const;
 /** Never sent back to the browser. An empty value on save means "keep what's stored". */
 const SECRET_KEYS = ["paystackSecretKey", "smtpPass"] as const;
-const PRICING_KEYS = ["usdRate", "deliveryFee", "freeDeliveryFrom"] as const;
+const PRICING_KEYS = ["usdRate"] as const;
 
 /** The password the old seed script gave the first admin account. */
 const STARTER_PASSWORD = "admin123";

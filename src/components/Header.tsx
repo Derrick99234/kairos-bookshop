@@ -6,6 +6,7 @@ import { useSession, signOut } from "next-auth/react";
 import { useState, useEffect, useRef } from "react";
 import { useCurrency } from "@/lib/useCurrency";
 import { useCartCount } from "@/lib/useCartCount";
+import { DeliveryNote } from "./DeliveryNote";
 
 const navLinks = [
   { label: "Home", href: "/", icon: "home" },
@@ -87,7 +88,11 @@ export default function Header() {
 
   return (
     <>
-      <div className="bg-ink text-page text-[13px] text-center px-4 py-2">Softcopies are delivered instantly to your library after payment</div>
+      <div className="bg-ink text-page text-[12px] sm:text-[13px] text-center px-4 py-2 flex flex-col lg:flex-row lg:justify-center lg:gap-2 leading-snug">
+        <span>Softcopies are delivered instantly to your library after payment.</span>
+        <span className="hidden lg:inline text-lilac" aria-hidden="true">·</span>
+        <DeliveryNote className="text-lilac" linkClassName="text-page font-semibold underline underline-offset-2 hover:no-underline" />
+      </div>
       <header className="bg-white border-b border-line sticky top-0 w-full z-50">
         <div className="max-w-[1240px] mx-auto px-4 lg:px-8">
           <div className="flex items-center gap-2 lg:gap-7 h-[60px] lg:h-[72px]">

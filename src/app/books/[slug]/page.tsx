@@ -8,6 +8,7 @@ import { useCurrency } from "@/lib/useCurrency";
 import { useCartCount } from "@/lib/useCartCount";
 import { formatPrice, toCurrencyPrice, toCurrencyCompare } from "@/lib/price";
 import AudiobookMenu from "@/components/AudiobookMenu";
+import { DeliveryNote } from "@/components/DeliveryNote";
 import { BookCard, SHORT_LABELS, formatName, useBookActions, type Book as CardBook } from "@/components/BookCard";
 import type { AudioLink } from "@/lib/audiobook";
 
@@ -29,7 +30,7 @@ interface Book {
 }
 
 const FULL_LABELS: Record<string, string> = { "Pastoral ministry and Church Growth": "Pastoral Ministry & Church Growth", "Finances/Giving": "Finances & Giving" };
-const FORMAT_NOTES: Record<string, string> = { SOFTCOPY: "Instant PDF download", HARDCOPY: "Delivered to your door", AUDIO_BOOK: "Audio download" };
+const FORMAT_NOTES: Record<string, string> = { SOFTCOPY: "Instant PDF download", HARDCOPY: "Delivery fee depends on your location", AUDIO_BOOK: "Audio download" };
 const H2 = "font-display font-bold text-2xl lg:text-[30px] tracking-[-0.02em] text-ink";
 
 function Stars({ value, size = 18 }: { value: number; size?: number }) {
@@ -46,7 +47,7 @@ function Perks() {
   return (
     <ul className="flex flex-col gap-2.5 text-sm text-ink-muted">
       <li className="flex gap-2.5 items-center"><span className="material-symbols-outlined text-[20px] text-primary">download</span>Softcopies go to your library the moment you pay</li>
-      <li className="flex gap-2.5 items-center"><span className="material-symbols-outlined text-[20px] text-primary">local_shipping</span>Printed copies delivered across Nigeria and abroad</li>
+      <li className="flex gap-2.5 items-center"><span className="material-symbols-outlined text-[20px] text-primary self-start">local_shipping</span><span>Printed copies delivered across Nigeria and abroad.<DeliveryNote className="mt-1 text-[13px] leading-relaxed" /></span></li>
       <li className="flex gap-2.5 items-center"><span className="material-symbols-outlined text-[20px] text-primary">lock</span>Secure checkout by Paystack</li>
     </ul>
   );

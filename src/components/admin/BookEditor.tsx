@@ -256,7 +256,7 @@ export default function BookEditor({ book, featuredCount }: { book: EditorBook |
             </div>
 
             <div className="border-t border-[#efedf6] py-[18px]">
-              {formatHead("import_contacts", "Printed copy", "You ship it. The delivery fee is added at checkout (see Settings).", print.on, (v) => setPrint({ ...print, on: v }))}
+              {formatHead("import_contacts", "Printed copy", "You ship it. Customers are told delivery fees depend on the destination and to contact support.", print.on, (v) => setPrint({ ...print, on: v }))}
               {print.on && (
                 <div className="mt-4 sm:ml-[54px] flex flex-col gap-3.5">
                   {priceRow(print, setPrint, "Printed copy")}

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import InfoPage, { InfoSection } from "@/components/InfoPage";
+import { DeliveryNote } from "@/components/DeliveryNote";
 
 export const metadata: Metadata = {
   title: "Shipping Information | Kairos Bookshop",
@@ -22,6 +23,7 @@ export default function ShippingInfo() {
         <p>Orders are processed within 1–3 business days after payment confirmation. You will receive a notification once your order has been shipped.</p>
       </InfoSection>
       <InfoSection title="Shipping rates & delivery times">
+        <DeliveryNote className="mb-4 px-4 py-3 rounded-xl bg-tint-2 text-[15px] leading-relaxed text-ink" />
         <div className="rounded-2xl border border-line bg-white overflow-hidden text-[15px]">
           {RATES.map(([area, time, price], i) => (
             <div key={area} className={`grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_180px_200px] gap-x-3 gap-y-0.5 px-[18px] py-3.5 ${i ? "border-t border-line" : ""}`}>

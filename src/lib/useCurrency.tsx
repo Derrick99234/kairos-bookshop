@@ -2,17 +2,12 @@
 
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
 import type { Currency } from "./price";
-import { DELIVERY_FEE, FREE_DELIVERY_FROM } from "./delivery";
 
 interface CurrencyContextType {
   currency: Currency;
   setCurrency: (c: Currency) => void;
   toggleCurrency: () => void;
   usdRate: number;
-  /** Delivery fee for printed copies, from Admin → Settings. */
-  deliveryFee: number;
-  /** Printed-copy subtotal that makes delivery free; 0 = never free. */
-  freeDeliveryFrom: number;
 }
 
 const DEFAULT_RATE = 1500;
@@ -22,14 +17,11 @@ const CurrencyContext = createContext<CurrencyContextType>({
   setCurrency: () => {},
   toggleCurrency: () => {},
   usdRate: DEFAULT_RATE,
-  deliveryFee: DELIVERY_FEE,
-  freeDeliveryFrom: FREE_DELIVERY_FROM,
 });
 
 export function CurrencyProvider({ children }: { children: ReactNode }) {
   const [currency, setCurrency] = useState<Currency>("NGN");
   const [usdRate, setUsdRate] = useState(DEFAULT_RATE);
-  const [delivery, setDelivery] = useState({ deliveryFee: DELIVERY_FEE, freeDeliveryFrom: FREE_DELIVERY_FROM });
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -42,7 +34,6 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
       .then((r) => r.json())
       .then((d) => {
         if (d?.usdRate > 0) setUsdRate(d.usdRate);
-        if (typeof d?.deliveryFee === "number") setDelivery({ deliveryFee: d.deliveryFee, freeDeliveryFrom: d.freeDeliveryFrom ?? 0 });
       })
       .catch(() => {});
   }, []);
@@ -56,7 +47,7 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <CurrencyContext.Provider value={{ currency, setCurrency, toggleCurrency, usdRate, ...delivery }}>
+    <CurrencyContext.Provider value={{ currency, setCurrency, toggleCurrency, usdRate }}>
       {children}
     </CurrencyContext.Provider>
   );

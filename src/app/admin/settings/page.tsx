@@ -2,19 +2,19 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useCurrency } from "@/lib/useCurrency";
-import { api, btnPrimary, btnSecondary, card, Field, Icon, input, naira, Notice, PageHeader, Spinner, Status, useToast } from "@/components/admin/ui";
+import { api, btnPrimary, btnSecondary, card, Field, Icon, input, Notice, PageHeader, Spinner, Status, useToast } from "@/components/admin/ui";
 
 interface Settings {
   profile: { name: string; email: string; phone: string; image: string };
   usingStarterPassword: boolean;
   integrations: { paystackPublicKey: string; paystackSecretKeySet: boolean; paystackMode: string; smtpHost: string; smtpPort: string; smtpUser: string; smtpFrom: string; smtpPassSet: boolean; gaTrackingId: string; fbPixelId: string };
-  pricing: { usdRate: number; deliveryFee: number; freeDeliveryFrom: number };
+  pricing: { usdRate: number };
 }
 
 const SECTIONS = [
   { id: "profile", label: "Your profile", icon: "person" },
   { id: "password", label: "Password", icon: "key" },
-  { id: "pricing", label: "Prices and delivery", icon: "currency_exchange" },
+  { id: "pricing", label: "Prices", icon: "currency_exchange" },
   { id: "payments", label: "Payments", icon: "credit_card" },
   { id: "email", label: "Emails to customers", icon: "forward_to_inbox" },
   { id: "analytics", label: "Visitor tracking", icon: "monitoring" },
@@ -45,7 +45,7 @@ export default function SettingsPage() {
   const [s, setS] = useState<Settings | null>(null);
   const [profile, setProfile] = useState({ name: "", email: "" });
   const [pw, setPw] = useState({ current: "", next: "", again: "" });
-  const [pricing, setPricing] = useState({ usdRate: "", deliveryFee: "", freeDeliveryFrom: "" });
+  const [pricing, setPricing] = useState({ usdRate: "" });
   const [pay, setPay] = useState({ paystackPublicKey: "", paystackSecretKey: "" });
   const [replacingKeys, setReplacingKeys] = useState(false);
   const [mail, setMail] = useState({ smtpFrom: "", smtpHost: "", smtpPort: "", smtpUser: "", smtpPass: "" });
@@ -56,7 +56,7 @@ export default function SettingsPage() {
   const load = () => api<Settings>("/api/admin/settings").then((d) => {
     setS(d);
     setProfile({ name: d.profile.name, email: d.profile.email });
-    setPricing({ usdRate: String(d.pricing.usdRate), deliveryFee: String(d.pricing.deliveryFee), freeDeliveryFrom: d.pricing.freeDeliveryFrom ? String(d.pricing.freeDeliveryFrom) : "" });
+    setPricing({ usdRate: String(d.pricing.usdRate) });
     setPay({ paystackPublicKey: d.integrations.paystackPublicKey, paystackSecretKey: "" });
     setMail({ smtpFrom: d.integrations.smtpFrom, smtpHost: d.integrations.smtpHost, smtpPort: d.integrations.smtpPort, smtpUser: d.integrations.smtpUser, smtpPass: "" });
     setTrack({ gaTrackingId: d.integrations.gaTrackingId, fbPixelId: d.integrations.fbPixelId });
@@ -149,22 +149,15 @@ export default function SettingsPage() {
             <div><button type="button" className={btnPrimary} disabled={busy === "pw" || !pw.current || !pw.next || pw.next !== pw.again} onClick={changePassword}>Change password</button></div>
           </Section>
 
-          <Section id="pricing" title="Prices and delivery" help="You set prices in naira. Visitors who switch to dollars see them converted with this rate.">
+          <Section id="pricing" title="Prices" help="You set prices in naira. Visitors who switch to dollars see them converted with this rate.">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
               <Field label="Naira per US dollar" help={`Example: a ₦3,500 book shows as $${(3500 / (rate || 1)).toFixed(2)}.`}>
                 <input className={input} inputMode="numeric" value={pricing.usdRate} onChange={(e) => setPricing({ ...pricing, usdRate: e.target.value })} />
               </Field>
               <p className="p-3.5 bg-page rounded-xl text-[13.5px] leading-relaxed text-[#3d3a55]">Books with their own dollar price keep it. Everything else follows this rate.</p>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <Field label="Delivery fee for printed copies (₦)" help="Added once per order that includes a printed copy.">
-                <input className={input} inputMode="numeric" value={pricing.deliveryFee} onChange={(e) => setPricing({ ...pricing, deliveryFee: e.target.value })} />
-              </Field>
-              <Field label="Free delivery on printed orders from (₦)" optional help={Number(pricing.freeDeliveryFrom) > 0 ? `Orders with ${naira(Number(pricing.freeDeliveryFrom))} or more of printed books ship free.` : "Leave empty for no free delivery."}>
-                <input className={input} inputMode="numeric" value={pricing.freeDeliveryFrom} onChange={(e) => setPricing({ ...pricing, freeDeliveryFrom: e.target.value })} />
-              </Field>
-            </div>
-            <div><button type="button" className={btnPrimary} disabled={busy === "pricing"} onClick={() => patch("pricing", { pricing: { usdRate: pricing.usdRate, deliveryFee: pricing.deliveryFee || "0", freeDeliveryFrom: pricing.freeDeliveryFrom || "0" } }, "Prices saved. The shop uses them straight away.")}>Save prices</button></div>
+            <p className="px-3.5 py-3 bg-tint-2 rounded-[10px] text-[13.5px] leading-relaxed text-[#3d3a55]"><strong className="text-ink">Delivery isn&apos;t charged at checkout.</strong> Customers are told delivery fees are calculated based on the delivery destination and to contact customer support, so agree the fee with each customer after they order.</p>
+            <div><button type="button" className={btnPrimary} disabled={busy === "pricing"} onClick={() => patch("pricing", { pricing: { usdRate: pricing.usdRate } }, "Exchange rate saved. The shop uses it straight away.")}>Save prices</button></div>
           </Section>
 
           <Section id="payments" title="Payments" help="Customers pay by card, bank transfer or USSD through Paystack."

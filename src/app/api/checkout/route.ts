@@ -3,8 +3,6 @@ import { auth } from "@/lib/auth";
 import { initializePayment } from "@/lib/paystack";
 import { generateOrderNumber, ok, err } from "@/lib/utils";
 import crypto from "crypto";
-import { deliveryFee } from "@/lib/delivery";
-import { getPublicStoreSettings } from "@/lib/settings";
 
 export async function POST(req: Request) {
   const session = await auth();
@@ -59,8 +57,8 @@ export async function POST(req: Request) {
       .filter((item) => item.variant.format !== "HARDCOPY")
       .reduce((sum, item) => sum + item.variant.price * item.quantity, 0);
     const subtotal = hardSubtotal + softSubtotal;
-    const store = await getPublicStoreSettings();
-    const shipping = deliveryFee(hardSubtotal, hasPrinted, store.deliveryFee, store.freeDeliveryFrom);
+    // Delivery isn't charged at checkout: fees depend on the destination and are arranged with the customer.
+    const shipping = 0;
     const total = subtotal + shipping;
     const orderNumber = generateOrderNumber();
 
