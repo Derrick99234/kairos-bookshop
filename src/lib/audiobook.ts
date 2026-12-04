@@ -1,9 +1,24 @@
-/** Channels an audiobook can be listened on. `mark` is the letter/glyph shown in the coloured tile. */
+/**
+ * Channels an audiobook can be listened on. `mark` is the short glyph shown in the coloured tile.
+ * Ids are stored on each link, so never change an existing id; add new ones instead.
+ */
 export const AUDIO_PLATFORMS = [
-  { id: "spotify", label: "Spotify", color: "#1DB954", mark: "S" },
-  { id: "audible", label: "Audible", color: "#F8991C", mark: "A" },
-  { id: "apple", label: "Apple Books", color: "#1a1830", mark: "A" },
   { id: "youtube", label: "YouTube", color: "#FF0000", mark: "▶" },
+  { id: "spotify", label: "Spotify", color: "#1DB954", mark: "S" },
+  { id: "apple-podcasts", label: "Apple Podcasts", color: "#872EC4", mark: "AP" },
+  { id: "audible", label: "Amazon Music and Audible", color: "#E8850C", mark: "A" },
+  { id: "pocket-casts", label: "Pocket Casts", color: "#F43E37", mark: "PC" },
+  { id: "podcast-addict", label: "Podcast Addict", color: "#E06A12", mark: "PA" },
+  { id: "deezer", label: "Deezer", color: "#A238FF", mark: "D" },
+  { id: "player-fm", label: "Player FM", color: "#D6332E", mark: "FM" },
+  { id: "iheartradio", label: "iHeartRadio", color: "#C6002B", mark: "iH" },
+  { id: "pandora", label: "Pandora", color: "#224099", mark: "P" },
+  { id: "anghami", label: "Anghami", color: "#7B2FBF", mark: "An" },
+  { id: "overcast", label: "Overcast", color: "#E8700A", mark: "O" },
+  { id: "castro", label: "Castro", color: "#00995A", mark: "C" },
+  { id: "castbox", label: "Castbox", color: "#F55B23", mark: "CB" },
+  { id: "goodpods", label: "Goodpods", color: "#232323", mark: "G" },
+  { id: "metacast", label: "Metacast", color: "#4F46E5", mark: "M" },
   { id: "google", label: "Google Play Books", color: "#01875f", mark: "G" },
   { id: "boomplay", label: "Boomplay", color: "#0b5cff", mark: "B" },
   { id: "other", label: "Other", color: "#5f5b78", mark: "♪" },
