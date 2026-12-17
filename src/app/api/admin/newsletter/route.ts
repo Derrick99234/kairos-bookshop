@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
   const where: Prisma.NewsletterSubscriberWhereInput = {};
   if (show === "subscribed") where.subscribed = true;
   if (show === "unsubscribed") where.subscribed = false;
-  if (q) where.email = { contains: q, mode: "insensitive" };
+  if (q) where.email = { contains: q };
 
   if (sp.get("export") === "csv") {
     const rows = await prisma.newsletterSubscriber.findMany({ where, orderBy: { createdAt: "desc" } });

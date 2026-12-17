@@ -6,13 +6,10 @@
 import { config } from "dotenv";
 import { resolve } from "path";
 config({ path: resolve(__dirname, "../.env") });
-import { PrismaClient } from "@prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
-import pg from "pg";
+import { createPrismaClient } from "../src/lib/db";
 import * as cheerio from "cheerio";
 
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+const prisma = createPrismaClient();
 
 const ENTITY = /&(#\d+|#x[0-9a-f]+|[a-z]+);/i;
 const decode = (s: string) => cheerio.load(`<div>${s}</div>`)("div").text().replace(/\s+/g, " ").trim();
@@ -31,4 +28,4 @@ async function main() {
   console.log(fix ? `Fixed ${bad.length}.` : "Nothing changed. Run with --fix to save the decoded text.");
 }
 
-main().catch((e) => { console.error(e); process.exitCode = 1; }).finally(async () => { await prisma.$disconnect(); await pool.end(); });
+main().catch((e) => { console.error(e); process.exitCode = 1; }).finally(async () => { await prisma.$disconnect(); });

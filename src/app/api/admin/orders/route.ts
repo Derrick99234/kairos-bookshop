@@ -40,9 +40,9 @@ export async function GET(req: NextRequest) {
   const filters: Prisma.OrderWhereInput[] = [];
   if (q) {
     filters.push({ OR: [
-      { orderNumber: { contains: q, mode: "insensitive" } },
-      { email: { contains: q, mode: "insensitive" } },
-      { user: { name: { contains: q, mode: "insensitive" } } },
+      { orderNumber: { contains: q } },
+      { email: { contains: q } },
+      { user: { name: { contains: q } } },
     ] });
   }
   if (since) filters.push({ createdAt: { gte: since } });

@@ -5,11 +5,9 @@
 import { config } from "dotenv";
 import { resolve } from "path";
 config({ path: resolve(__dirname, "../.env") });
-import { PrismaClient } from "@prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
-import pg from "pg";
+import { createPrismaClient } from "../src/lib/db";
 
-const prisma = new PrismaClient({ adapter: new PrismaPg(new pg.Pool({ connectionString: process.env.DATABASE_URL })) });
+const prisma = createPrismaClient();
 
 async function main() {
   const variants = await prisma.bookVariant.findMany({

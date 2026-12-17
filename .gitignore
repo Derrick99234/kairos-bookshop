@@ -48,3 +48,6 @@ next-env.d.ts
 # Uploads
 public/uploads/
 import-files/
+
+# uploaded files (covers, blog images, PDFs) saved on the server disk
+/uploads/

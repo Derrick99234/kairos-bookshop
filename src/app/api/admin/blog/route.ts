@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   const published = searchParams.get("published");
 
   const where: Record<string, unknown> = {};
-  if (q) where.OR = [{ title: { contains: q, mode: "insensitive" } }];
+  if (q) where.OR = [{ title: { contains: q } }];
   const category = searchParams.get("category");
   if (category) where.category = category;
   if (published === "true") where.published = true;

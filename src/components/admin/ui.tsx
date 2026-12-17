@@ -207,7 +207,7 @@ export function Spinner({ label = "Loading" }: { label?: string }) {
 
 export type UploadKind = "cover" | "pdf" | "blog" | "audio";
 
-/** Uploads a file to Drive through /api/upload and returns its public URL. */
+/** Uploads a file to the server through /api/upload and returns the address to save. */
 export async function uploadFile(file: File, type: UploadKind): Promise<string> {
   const fd = new FormData();
   fd.append("file", file);

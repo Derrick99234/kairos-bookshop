@@ -5,13 +5,10 @@
 import { config } from "dotenv";
 import { resolve } from "path";
 config({ path: resolve(__dirname, "../.env") });
-import { PrismaClient } from "@prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
-import pg from "pg";
+import { createPrismaClient } from "../src/lib/db";
 import bcrypt from "bcryptjs";
 
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+const prisma = createPrismaClient();
 
 async function main() {
   const admins = await prisma.user.findMany({ where: { role: "ADMIN" } });
@@ -28,4 +25,4 @@ async function main() {
 
 main()
   .catch((e) => { console.error(e); process.exitCode = 1; })
-  .finally(async () => { await prisma.$disconnect(); await pool.end(); });
+  .finally(async () => { await prisma.$disconnect(); });

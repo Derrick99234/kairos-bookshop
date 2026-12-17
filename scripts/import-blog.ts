@@ -2,14 +2,10 @@ import { config } from "dotenv";
 import { resolve } from "path";
 config({ path: resolve(__dirname, "../.env") });
 
-import { PrismaClient } from "@prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
-import pg from "pg";
+import { createPrismaClient } from "../src/lib/db";
 import * as cheerio from "cheerio";
 
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-const adapter = new PrismaPg(pool);
-const prisma = new PrismaClient({ adapter });
+const prisma = createPrismaClient();
 
 const WP_API = "https://kairosbookshop.org/wp-json/wp/v2/posts";
 
@@ -156,4 +152,4 @@ async function main() {
 
 main()
   .catch(console.error)
-  .finally(async () => { await prisma.$disconnect(); await pool.end(); });
+  .finally(async () => { await prisma.$disconnect(); });

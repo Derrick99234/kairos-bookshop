@@ -2,16 +2,12 @@ import { config } from "dotenv";
 import { resolve } from "path";
 config({ path: resolve(__dirname, "../.env") });
 
-import { PrismaClient } from "@prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
-import pg from "pg";
+import { createPrismaClient } from "../src/lib/db";
 import { readFileSync, readdirSync } from "fs";
 import { google } from "googleapis";
 import { Readable } from "stream";
 
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-const adapter = new PrismaPg(pool);
-const prisma = new PrismaClient({ adapter });
+const prisma = createPrismaClient();
 
 const IMPORT_DIR = resolve(__dirname, "../import-files");
 

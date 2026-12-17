@@ -15,9 +15,7 @@ config({ path: resolve(__dirname, "../.env") });
 
 import { readFileSync } from "fs";
 import { Readable } from "stream";
-import { PrismaClient } from "@prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
-import pg from "pg";
+import { createPrismaClient } from "../src/lib/db";
 import { google } from "googleapis";
 
 type NewBook = { title: string; slug: string; category: string; cover: string; description: string };
@@ -34,7 +32,7 @@ if (!dataPath || dataPath.startsWith("--")) {
 }
 const { books, renames } = JSON.parse(readFileSync(dataPath, "utf-8")) as { books: NewBook[]; renames: Rename[] };
 
-const prisma = new PrismaClient({ adapter: new PrismaPg(new pg.Pool({ connectionString: process.env.DATABASE_URL })) });
+const prisma = createPrismaClient();
 
 const auth = new google.auth.OAuth2(process.env.GOOGLE_DRIVE_CLIENT_ID, process.env.GOOGLE_DRIVE_CLIENT_SECRET);
 auth.setCredentials({ refresh_token: process.env.GOOGLE_DRIVE_REFRESH_TOKEN });

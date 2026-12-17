@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "mysql"
 }
 
 model User {
@@ -12,7 +12,7 @@ model User {
   email     String   @unique
   password  String
   phone     String   @default("")
-  image     String   @default("")
+  image     String   @default("") @db.VarChar(1024)
   role      String   @default("CUSTOMER")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -32,13 +32,13 @@ model Account {
   type              String
   provider          String
   providerAccountId String
-  refresh_token     String? @default("")
-  access_token      String? @default("")
+  refresh_token     String? @default("") @db.Text
+  access_token      String? @default("") @db.Text
   expires_at        Int?
   token_type        String? @default("")
-  scope             String? @default("")
-  id_token          String? @default("")
-  session_state     String? @default("")
+  scope             String? @default("") @db.VarChar(1024)
+  id_token          String? @default("") @db.Text
+  session_state     String? @default("") @db.VarChar(1024)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -62,13 +62,13 @@ model VerificationToken {
 }
 
 model Address {
-  id       String  @id @default(cuid())
-  userId   String
-  label    String  @default("Home")
-  street   String
-  city     String
-  state    String
-  country  String  @default("Nigeria")
+  id        String  @id @default(cuid())
+  userId    String
+  label     String  @default("Home")
+  street    String  @db.VarChar(500)
+  city      String
+  state     String
+  country   String  @default("Nigeria")
   isDefault Boolean @default(false)
 
   user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -76,36 +76,36 @@ model Address {
 }
 
 model Category {
-  id       String @id @default(cuid())
-  name     String @unique
-  slug     String @unique
-  description String @default("")
-  imageUrl String @default("")
-  icon      String @default("")
-  sortOrder Int    @default(0)
+  id          String @id @default(cuid())
+  name        String @unique
+  slug        String @unique
+  description String @default("") @db.Text
+  imageUrl    String @default("") @db.VarChar(1024)
+  icon        String @default("")
+  sortOrder   Int    @default(0)
 
   books Book[]
 }
 
 model Book {
-  id            String   @id @default(cuid())
-  title         String
-  slug          String   @unique
-  author        String
-  description   String   @default("")
-  isbn          String   @default("")
-  pages         Int      @default(0)
-  categoryId    String
-  imageUrl      String   @default("")
-  images        String   @default("[]")
-  featured      Boolean  @default(false)
-  featuredAt    DateTime?
-  published     Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id          String    @id @default(cuid())
+  title       String    @db.VarChar(255)
+  slug        String    @unique @db.VarChar(255)
+  author      String
+  description String    @default("") @db.Text
+  isbn        String    @default("")
+  pages       Int       @default(0)
+  categoryId  String
+  imageUrl    String    @default("") @db.VarChar(1024)
+  images      String    @default("[]") @db.Text
+  featured    Boolean   @default(false)
+  featuredAt  DateTime?
+  published   Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
-  category    Category     @relation(fields: [categoryId], references: [id])
-  variants    BookVariant[]
+  category      Category        @relation(fields: [categoryId], references: [id])
+  variants      BookVariant[]
   audioLinks    BookAudioLink[]
   reviews       Review[]
   orderItems    OrderItem[]
@@ -118,7 +118,7 @@ model BookAudioLink {
   bookId    String
   platform  String
   label     String @default("")
-  url       String
+  url       String @db.VarChar(1024)
   sortOrder Int    @default(0)
 
   book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
@@ -127,18 +127,18 @@ model BookAudioLink {
 }
 
 model BookVariant {
-  id              String   @id @default(cuid())
+  id              String @id @default(cuid())
   bookId          String
-  format          String   @default("HARDCOPY")
+  format          String @default("HARDCOPY")
   price           Float
-  comparePrice    Float    @default(0)
-  priceUsd        Float    @default(0)
-  comparePriceUsd Float    @default(0)
-  stock           Int      @default(0)
-  sku             String   @default("")
-  downloadUrl     String   @default("")
+  comparePrice    Float  @default(0)
+  priceUsd        Float  @default(0)
+  comparePriceUsd Float  @default(0)
+  stock           Int    @default(0)
+  sku             String @default("")
+  downloadUrl     String @default("") @db.VarChar(1024)
 
-  book       Book       @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  book       Book        @relation(fields: [bookId], references: [id], onDelete: Cascade)
   cartItems  CartItem[]
   orderItems OrderItem[]
 
@@ -150,7 +150,7 @@ model Review {
   bookId    String
   userId    String
   rating    Int
-  comment   String   @default("")
+  comment   String   @default("") @db.Text
   createdAt DateTime @default(now())
 
   book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
@@ -160,24 +160,24 @@ model Review {
 }
 
 model Order {
-  id            String   @id @default(cuid())
-  orderNumber   String   @unique
-  userId        String
-  email         String
-  phone         String   @default("")
-  status        String   @default("PENDING")
-  subtotal      Float
-  shipping      Float    @default(0)
-  discount      Float    @default(0)
-  total         Float
+  id                String    @id @default(cuid())
+  orderNumber       String    @unique
+  userId            String
+  email             String
+  phone             String    @default("")
+  status            String    @default("PENDING")
+  subtotal          Float
+  shipping          Float     @default(0)
+  discount          Float     @default(0)
+  total             Float
   shippingAddressId String?
-  paymentReference String @default("")
-  paymentStatus String   @default("UNPAID")
-  trackingNumber String  @default("")
-  adminNote     String   @default("")
-  shippedAt     DateTime?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  paymentReference  String    @default("")
+  paymentStatus     String    @default("UNPAID")
+  trackingNumber    String    @default("")
+  adminNote         String    @default("") @db.Text
+  shippedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   user            User        @relation(fields: [userId], references: [id])
   shippingAddress Address?    @relation(fields: [shippingAddressId], references: [id])
@@ -185,18 +185,18 @@ model Order {
 }
 
 model OrderItem {
-  id        String @id @default(cuid())
-  orderId   String
-  bookId    String
-  variantId String?
-  title     String
-  price     Float
-  quantity  Int
-  format            String @default("HARDCOPY")
-  fulfillmentStatus String @default("PENDING")
+  id                String  @id @default(cuid())
+  orderId           String
+  bookId            String
+  variantId         String?
+  title             String  @db.VarChar(255)
+  price             Float
+  quantity          Int
+  format            String  @default("HARDCOPY")
+  fulfillmentStatus String  @default("PENDING")
 
-  order   Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  book    Book        @relation(fields: [bookId], references: [id])
+  order   Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  book    Book         @relation(fields: [bookId], references: [id])
   variant BookVariant? @relation(fields: [variantId], references: [id])
 }
 
@@ -234,13 +234,13 @@ model WishlistItem {
 
 model BlogPost {
   id        String   @id @default(cuid())
-  title     String
-  slug      String   @unique
-  excerpt   String   @default("")
-  content   String   @default("")
+  title     String   @db.VarChar(255)
+  slug      String   @unique @db.VarChar(255)
+  excerpt   String   @default("") @db.Text
+  content   String   @default("") @db.LongText
   author    String   @default("Dr. Isaiah Wealth")
   category  String   @default("General")
-  imageUrl  String   @default("")
+  imageUrl  String   @default("") @db.VarChar(1024)
   published Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -251,7 +251,7 @@ model ContactInquiry {
   name      String
   email     String
   phone     String   @default("")
-  message   String
+  message   String   @db.Text
   replied   Boolean  @default(false)
   createdAt DateTime @default(now())
 }
@@ -266,5 +266,5 @@ model NewsletterSubscriber {
 model StoreSetting {
   id    String @id @default(cuid())
   key   String @unique
-  value String @default("")
+  value String @default("") @db.Text
 }

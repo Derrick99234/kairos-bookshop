@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { fileResponse, resolveStoredUrl } from "@/lib/storage";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(
@@ -52,5 +53,15 @@ export async function GET(
     return NextResponse.json({ error: "Download not available" }, { status: 404 });
   }
 
+  // Files on our own disk are sent directly, so the buyer never sees an address they could share.
+  if (downloadUrl.startsWith("/files/")) {
+    const file = resolveStoredUrl(downloadUrl);
+    if (!file) return NextResponse.json({ error: "Download not available" }, { status: 404 });
+    const ext = downloadUrl.slice(downloadUrl.lastIndexOf("."));
+    const safeTitle = orderItem.title.replace(/[\\/:*?"<>|]+/g, "").trim() || "book";
+    return fileResponse(file, `${safeTitle}${ext}`);
+  }
+
+  // Older files still stored elsewhere (e.g. Google Drive) until they are moved.
   return NextResponse.redirect(downloadUrl, 307);
 }

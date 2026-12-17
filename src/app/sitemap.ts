@@ -2,6 +2,9 @@ import { prisma } from "@/lib/prisma";
 
 const BASE_URL = "https://kairosbookshop.org";
 
+// Built on each request, so new books and posts appear straight away (and the build needs no database).
+export const dynamic = "force-dynamic";
+
 export default async function sitemap() {
   const books = await prisma.book.findMany({
     where: { published: true },

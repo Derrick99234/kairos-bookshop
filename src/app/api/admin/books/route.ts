@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
   const sort = sp.get("sort") || "newest";
 
   const and: Prisma.BookWhereInput[] = [TAB_WHERE[tab]];
-  if (search) and.push({ OR: [{ title: { contains: search, mode: "insensitive" } }, { author: { contains: search, mode: "insensitive" } }] });
+  if (search) and.push({ OR: [{ title: { contains: search } }, { author: { contains: search } }] });
   if (category) and.push({ categoryId: category });
   if (format === "soft") and.push({ variants: { some: { format: "SOFTCOPY" } } });
   if (format === "printed") and.push({ variants: { some: { format: "HARDCOPY" } } });

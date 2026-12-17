@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
   const replied = sp.get("replied");
 
   const where: Prisma.ContactInquiryWhereInput = {};
-  if (q) where.OR = [{ name: { contains: q, mode: "insensitive" } }, { email: { contains: q, mode: "insensitive" } }, { message: { contains: q, mode: "insensitive" } }];
+  if (q) where.OR = [{ name: { contains: q } }, { email: { contains: q } }, { message: { contains: q } }];
   if (replied === "true") where.replied = true;
   else if (replied === "false") where.replied = false;
 

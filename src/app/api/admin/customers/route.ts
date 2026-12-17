@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
   const repeatIds = buyers.filter((b) => b._count._all >= 2).map((b) => b.userId);
 
   const and: Prisma.UserWhereInput[] = [{ role: "CUSTOMER" }];
-  if (q) and.push({ OR: [{ name: { contains: q, mode: "insensitive" } }, { email: { contains: q, mode: "insensitive" } }, { phone: { contains: q } }] });
+  if (q) and.push({ OR: [{ name: { contains: q } }, { email: { contains: q } }, { phone: { contains: q } }] });
   if (show === "repeat") and.push({ id: { in: repeatIds } });
   if (show === "new") and.push({ createdAt: { gte: monthStart } });
   if (show === "none") and.push({ orders: { none: {} } });
