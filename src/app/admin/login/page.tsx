@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { signIn } from "next-auth/react";
+import { signIn } from "@/lib/session";
 import { useRouter } from "next/navigation";
 import { btnPrimary, Icon, input } from "@/components/admin/ui";
 

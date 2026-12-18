@@ -1,0 +1,42 @@
+# Kairos Bookshop: the static site (built by "next build") plus the PHP API in /api.
+Options -Indexes
+DirectoryIndex index.html index.php
+ErrorDocument 404 /404.html
+
+<IfModule mod_rewrite.c>
+RewriteEngine On
+
+# Always use HTTPS.
+RewriteCond %{HTTPS} !=on
+RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# Old address.
+RewriteRule ^about/?$ /about-the-author/ [L,R=301]
+
+# The API folder handles its own addresses (api/.htaccess).
+RewriteRule ^api/ - [L]
+
+# Uploaded files and the sitemap come from the PHP API.
+RewriteRule ^files/ api/index.php [L,QSA]
+RewriteRule ^sitemap\.xml$ api/index.php [L,QSA]
+
+# Item pages are built once as a "_" template that reads the real id from the address.
+# /books/some-book/ (and its __next*.txt data files) is served from /books/_/.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(books|blog|account/orders|admin/blog|admin/books|admin/orders)/[^/_][^/]*/?$ $1/_/index.html [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(books|blog|account/orders|admin/blog|admin/books|admin/orders)/[^/_][^/]*/(.+)$ $1/_/$2 [L]
+</IfModule>
+
+<IfModule mod_headers.c>
+  # Built JS/CSS names change with every build, so they can be cached for a year.
+  <FilesMatch "\.(js|css|woff2?)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  <FilesMatch "\.(html|txt)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>

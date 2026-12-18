@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSession } from "next-auth/react";
+import { useSession } from "@/lib/session";
 import AccountShell, { Panel } from "@/components/account/AccountShell";
 
 interface Profile { name: string; email: string; phone: string; hasPassword: boolean; providers: string[] }

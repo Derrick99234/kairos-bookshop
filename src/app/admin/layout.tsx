@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSession, signOut } from "next-auth/react";
+import { useSession, signOut } from "@/lib/session";
 import { useRouter, usePathname } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Wordmark } from "@/components/Header";

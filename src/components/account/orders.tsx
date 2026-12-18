@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useSession } from "next-auth/react";
+import { useSession } from "@/lib/session";
 import { useCurrency } from "@/lib/useCurrency";
 import { formatPrice, toCurrencyPrice } from "@/lib/price";
 import { orderStatus, shortDate } from "@/lib/orders";

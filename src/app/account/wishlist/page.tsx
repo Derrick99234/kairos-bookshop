@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSession } from "next-auth/react";
+import { useSession } from "@/lib/session";
 import AccountShell, { EmptyState } from "@/components/account/AccountShell";
 import { BookCard, CardSkeleton, useBookActions, type Book } from "@/components/BookCard";
 

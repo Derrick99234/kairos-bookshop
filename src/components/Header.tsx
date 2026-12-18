@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useSession, signOut } from "next-auth/react";
+import { useSession, signOut } from "@/lib/session";
 import { useState, useEffect, useRef } from "react";
 import { useCurrency } from "@/lib/useCurrency";
 import { useCartCount } from "@/lib/useCartCount";

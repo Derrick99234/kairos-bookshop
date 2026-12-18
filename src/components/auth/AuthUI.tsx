@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { signIn } from "next-auth/react";
+import { signIn } from "@/lib/session";
 import { Wordmark } from "@/components/Header";
 
 /** Pages that render without the site header/footer. */

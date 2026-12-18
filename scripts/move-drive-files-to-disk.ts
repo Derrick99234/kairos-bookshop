@@ -13,97 +13,19 @@ import { resolve } from "path";
 config({ path: resolve(__dirname, "../.env") });
 
 import { createPrismaClient } from "../src/lib/db";
-import { google } from "googleapis";
-import { extensionFor, saveUpload, uploadRoot, type UploadKind } from "../src/lib/storage";
+import { uploadRoot } from "../src/lib/storage";
+import { createDriveMover, hasDriveLogin } from "./lib/drive-files";
 
 const APPLY = process.argv.includes("--apply");
 
 const prisma = createPrismaClient();
-
-const hasDriveLogin = !!(process.env.GOOGLE_DRIVE_CLIENT_ID && process.env.GOOGLE_DRIVE_CLIENT_SECRET && process.env.GOOGLE_DRIVE_REFRESH_TOKEN);
-const drive = (() => {
-  if (!hasDriveLogin) return null;
-  const auth = new google.auth.OAuth2(process.env.GOOGLE_DRIVE_CLIENT_ID, process.env.GOOGLE_DRIVE_CLIENT_SECRET);
-  auth.setCredentials({ refresh_token: process.env.GOOGLE_DRIVE_REFRESH_TOKEN });
-  return google.drive({ version: "v3", auth });
-})();
-
-// Drive links as they appear in the database, including inside blog post HTML.
-const DRIVE_LINK = /https?:\/\/(?:drive\.google\.com|docs\.google\.com|drive\.usercontent\.google\.com|lh3\.googleusercontent\.com\/d)\/[^\s"'<>)]+/g;
-
-function driveId(link: string): string | null {
-  const m = link.match(/(?:[?&;]id=|\/file\/d\/|googleusercontent\.com\/d\/)([A-Za-z0-9_-]{10,})/);
-  return m ? m[1] : null;
-}
-
-async function download(id: string): Promise<{ data: Buffer; name: string; mimeType: string }> {
-  if (drive) {
-    try {
-      const meta = await drive.files.get({ fileId: id, fields: "name,mimeType", supportsAllDrives: true });
-      const res = await drive.files.get({ fileId: id, alt: "media", supportsAllDrives: true }, { responseType: "arraybuffer" });
-      return { data: Buffer.from(res.data as ArrayBuffer), name: meta.data.name || "", mimeType: meta.data.mimeType || "" };
-    } catch (e) {
-      console.warn(`    Drive login could not read ${id} (${(e as Error).message}); trying the public link`);
-    }
-  }
-  // confirm=t skips Google's "can't scan large files for viruses" page.
-  const res = await fetch(`https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`);
-  const mimeType = (res.headers.get("content-type") || "").split(";")[0];
-  if (!res.ok || mimeType === "text/html") throw new Error(`public link returned ${res.status} ${mimeType || ""}`.trim());
-  const disposition = res.headers.get("content-disposition") || "";
-  const name = decodeURIComponent(disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || disposition.match(/filename="([^"]+)"/i)?.[1] || "");
-  return { data: Buffer.from(await res.arrayBuffer()), name, mimeType };
-}
-
-const moved = new Map<string, string>(); // "<kind>:<driveId>" -> new address
-const failed: { where: string; link: string; reason: string }[] = [];
-let linksFound = 0;
+const { moveLinksIn, report, failed } = createDriveMover({ apply: APPLY });
 let rowsChanged = 0;
-
-/** Returns the new address for one Drive link, or the old link when it can't be moved. */
-async function moveLink(link: string, kind: UploadKind, where: string): Promise<string> {
-  const id = driveId(link);
-  if (!id) {
-    failed.push({ where, link, reason: "no Drive file id in link" });
-    return link;
-  }
-  linksFound++;
-  const key = `${kind}:${id}`;
-  if (moved.has(key)) return moved.get(key)!;
-  if (!APPLY) {
-    console.log(`  would move  ${where}  (${kind}, ${id})`);
-    moved.set(key, link);
-    return link;
-  }
-  try {
-    const file = await download(id);
-    const ext = extensionFor(kind, file.name, file.mimeType);
-    if (!ext) throw new Error(`file type not allowed for ${kind}: "${file.name}" ${file.mimeType}`);
-    const url = await saveUpload(file.data, kind, `drive-${id}${ext}`);
-    console.log(`  moved  ${where}  ->  ${url}  (${Math.round(file.data.length / 1024)} KB)`);
-    moved.set(key, url);
-    return url;
-  } catch (e) {
-    failed.push({ where, link, reason: (e as Error).message });
-    return link;
-  }
-}
-
-/** Replaces every Drive link inside a text (a single URL, a JSON list or HTML). */
-async function moveLinksIn(text: string, kind: UploadKind, where: string): Promise<string> {
-  const links = [...new Set(text.match(DRIVE_LINK) || [])];
-  let out = text;
-  for (const link of links) {
-    const url = await moveLink(link.replace(/&amp;/g, "&"), kind, where);
-    if (url !== link.replace(/&amp;/g, "&")) out = out.split(link).join(url);
-  }
-  return out;
-}
 
 async function main() {
   console.log(APPLY ? "MOVING files to disk" : "DRY RUN: nothing will change (add --apply to move the files)");
   console.log(`Upload folder: ${uploadRoot()}`);
-  console.log(`Google Drive login: ${hasDriveLogin ? "yes" : "no, using public links"}\n`);
+  console.log(`Google Drive login: ${hasDriveLogin() ? "yes" : "no, using public links"}\n`);
 
   const hasDrive = { contains: "google" };
 
@@ -134,14 +56,9 @@ async function main() {
     if (APPLY && value !== s.value) { await prisma.storeSetting.update({ where: { id: s.id }, data: { value } }); rowsChanged++; }
   }
 
-  console.log(`\nDrive links found: ${linksFound} (${moved.size} different files)`);
+  report();
   if (APPLY) console.log(`Database rows updated: ${rowsChanged}`);
-  if (failed.length) {
-    console.log(`\nNOT moved (${failed.length}), these still point to Google Drive:`);
-    for (const f of failed) console.log(`  ${f.where}\n    ${f.link}\n    reason: ${f.reason}`);
-  } else if (APPLY) {
-    console.log("\nEverything moved. Nothing in the database points to Google Drive any more.");
-  }
+  if (APPLY && !failed.length) console.log("Nothing in the database points to Google Drive any more.");
 }
 
 main()

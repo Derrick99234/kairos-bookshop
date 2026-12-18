@@ -51,3 +51,7 @@ import-files/
 
 # uploaded files (covers, blog images, PDFs) saved on the server disk
 /uploads/
+
+# PHP API settings (passwords, keys)
+/php/api/lib/config.php
+/deploy/

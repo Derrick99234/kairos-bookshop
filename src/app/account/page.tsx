@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useSession } from "next-auth/react";
+import { useSession } from "@/lib/session";
 import AccountShell from "@/components/account/AccountShell";
 import { LibraryTile, OrdersList, libraryFrom, useOrders } from "@/components/account/orders";
 

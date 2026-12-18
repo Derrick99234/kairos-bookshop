@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useSession } from "next-auth/react";
+import { useSession } from "@/lib/session";
 import AccountShell from "@/components/account/AccountShell";
 import { NIGERIAN_STATES } from "@/lib/nigeria";
 

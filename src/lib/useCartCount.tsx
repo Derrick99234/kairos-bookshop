@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
-import { useSession } from "next-auth/react";
+import { useSession } from "@/lib/session";
 
 interface CartContextType {
   cartCount: number;

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { signIn } from "next-auth/react";
+import { signIn } from "@/lib/session";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useState } from "react";
 import { AuthSplit, AuthHeading, Field, PasswordField, SubmitButton, GoogleButton, OrDivider, Alert, SwitchLine, safeCallback } from "@/components/auth/AuthUI";

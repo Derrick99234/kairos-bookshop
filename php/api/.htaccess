@@ -1,0 +1,13 @@
+# Every request under /api goes to index.php, which routes it.
+Options -Indexes
+RewriteEngine On
+
+# Never serve the code, settings or anything private directly.
+RewriteRule ^(lib|routes)(/|$) - [F,L]
+RewriteRule ^\.user\.ini$ - [F,L]
+
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [QSA,L]
+
+# Let PHP see the Authorization header on servers that strip it.
+SetEnvIf Authorization "(.+)" HTTP_AUTHORIZATION=$1
